@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Smart Drive File Manager (v3) - High performance, client-to-Drive zero-server file portal strictly for personal Google accounts with AES-256-GCM envelope encryption.">
+  <title>Smart Drive File Manager - Zero-Server Resilient Google Drive Portal</title>
+
+  <!-- Typography: Google Fonts (Outfit & Inter) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Icons: Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+
+  <!-- Stylesheet -->
+  <link rel="stylesheet" href="/css/style.css">
+
+  <!-- Google Identity Services (GIS) Client SDK -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+
+  <!-- Top Navigation Bar -->
+  <header class="app-navbar">
+    <div class="brand-wrapper">
+      <div class="brand-icon">
+        <i class="fa-brands fa-google-drive"></i>
+      </div>
+      <div>
+        <h1 class="brand-title">Smart Drive Portal</h1>
+      </div>
+      <span class="brand-badge">v3.0 Architecture</span>
+    </div>
+
+    <nav class="nav-actions" id="nav-actions">
+      <!-- Authenticated User Profile (Dynamic) -->
+      <div class="user-badge" id="user-badge" style="display: none;">
+        <img src="" alt="Avatar" class="user-avatar" id="nav-avatar">
+        <span class="user-name" id="nav-username">User</span>
+      </div>
+
+      <button class="btn btn-secondary" id="logout-btn" style="display: none;">
+        <i class="fa-solid fa-arrow-right-from-bracket"></i> Sign Out
+      </button>
+
+      <button class="btn btn-danger" id="delete-account-btn" style="display: none;" title="Revoke Google OAuth Tokens & Scrub Database Profile">
+        <i class="fa-solid fa-trash-can"></i> Disconnect
+      </button>
+    </nav>
+  </header>
+
+  <!-- Main Container -->
+  <main class="main-container">
+
+    <!-- 1. Hero / Unauthenticated Welcome View -->
+    <section class="hero-view" id="hero-view">
+      <div class="hero-card">
+        <div class="hero-icon-large">
+          <i class="fa-solid fa-cloud-arrow-up"></i>
+        </div>
+
+        <h2 class="hero-title">Zero-Server Google Drive File Portal</h2>
+        <p class="hero-subtitle">
+          Direct browser-to-Drive resumable file streaming. Files never touch or buffer on the application server.
+        </p>
+
+        <div class="features-grid">
+          <div class="feature-pill">
+            <div class="feature-pill-title">
+              <i class="fa-solid fa-shield-halved"></i> AES-256-GCM
+            </div>
+            <p class="feature-pill-desc">OAuth tokens envelope-encrypted & bound to your identity via AAD.</p>
+          </div>
+
+          <div class="feature-pill">
+            <div class="feature-pill-title">
+              <i class="fa-solid fa-network-wired"></i> Direct XHR
+            </div>
+            <p class="feature-pill-desc">Chunked 5 MB resumable uploads survive dropped connections.</p>
+          </div>
+
+          <div class="feature-pill">
+            <div class="feature-pill-title">
+              <i class="fa-solid fa-folder-tree"></i> Race-Proof
+            </div>
+            <p class="feature-pill-desc">Web Locks API & CAS folder synchronization across tabs & devices.</p>
+          </div>
+        </div>
+
+        <button class="btn btn-primary btn-lg" id="login-btn">
+          <i class="fa-brands fa-google"></i> Sign In with Personal Google Account
+        </button>
+
+        <div class="restriction-alert">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+          <span><strong>Personal Accounts Only:</strong> Enterprise Google Workspace accounts with custom domains are rejected (HTTP 403). Strictly personal <code>@gmail.com</code> accounts are permitted.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Dashboard View (Active Session) -->
+    <section class="dashboard-view" id="dashboard-view" style="display: none;">
+
+      <!-- Header & Workspace Info -->
+      <div class="dashboard-header-row">
+        <div>
+          <h2 class="dashboard-headline" id="welcome-message">Workspace Dashboard</h2>
+          <p class="dashboard-subtext">Manage uploads directly to your dedicated personal Google Drive folder.</p>
+        </div>
+
+        <div class="folder-badge-chip" id="folder-chip">
+          <i class="fa-solid fa-folder"></i>
+          <span>Folder: <strong id="folder-id-display">Connecting...</strong></span>
+        </div>
+      </div>
+
+      <!-- Storage Quota Pre-Flight Card -->
+      <div class="quota-card">
+        <div class="quota-header">
+          <span class="quota-title">
+            <i class="fa-solid fa-chart-pie"></i> Personal Google Drive Storage
+          </span>
+          <span class="quota-stats" id="quota-stats-text">Checking quota...</span>
+        </div>
+        <div class="quota-bar-wrapper">
+          <div class="quota-bar-fill" id="quota-bar-fill"></div>
+        </div>
+      </div>
+
+      <!-- Resilient Drag & Drop Zone -->
+      <div class="dropzone-card" id="drop-zone">
+        <i class="fa-solid fa-cloud-arrow-up dropzone-icon"></i>
+        <h3 class="dropzone-title">Drag & Drop Files Here</h3>
+        <p class="dropzone-desc">Or click anywhere to browse from your computer</p>
+        <button class="btn btn-primary" type="button" id="browse-btn">
+          <i class="fa-solid fa-folder-open"></i> Browse Files
+        </button>
+        <input type="file" id="file-input" multiple style="display: none;">
+        <div class="dropzone-meta" style="margin-top: 1rem;">
+          Supported: Any file size (5 MB chunked stream) • 0-byte empty files handled natively • Direct pipe
+        </div>
+      </div>
+
+      <!-- Live Upload Queue -->
+      <div class="upload-queue-section" id="upload-queue-section" style="display: none;">
+        <div class="section-heading">
+          <span>Active Transfers</span>
+          <span id="queue-count-badge" class="brand-badge">0 Active</span>
+        </div>
+        <div id="upload-queue-list"></div>
+      </div>
+
+      <!-- Workspace Files Explorer -->
+      <div class="files-explorer-card">
+        <div class="section-heading">
+          <span>
+            <i class="fa-solid fa-folder-open" style="color: var(--accent-cyan); margin-right: 0.5rem;"></i>
+            Files in "Smart File Portal"
+          </span>
+          <button class="btn btn-secondary" id="refresh-files-btn">
+            <i class="fa-solid fa-rotate-right"></i> Refresh
+          </button>
+        </div>
+
+        <div class="files-table-wrapper">
+          <table class="files-table" id="files-table">
+            <thead>
+              <tr>
+                <th>File Name</th>
+                <th>File Size</th>
+                <th>Uploaded</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="files-table-body">
+              <tr>
+                <td colspan="4">
+                  <div class="empty-state">
+                    <i class="fa-solid fa-spinner fa-spin empty-state-icon"></i>
+                    <p>Loading files from Google Drive...</p>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- Re-Consent Modal Dialog (Triggered strictly on 409 Conflict) -->
+  <div class="modal-overlay" id="reconsent-modal">
+    <div class="modal-card">
+      <div class="modal-icon">
+        <i class="fa-solid fa-key"></i>
+      </div>
+      <h3 class="modal-title">Google Drive Re-Consent Required</h3>
+      <p class="modal-text">
+        Google requires an explicit offline access grant to manage files in your Drive folder. Click the button below to grant permission in the Google popup window.
+      </p>
+      <button class="btn btn-warning btn-lg" id="reconsent-btn">
+        <i class="fa-brands fa-google"></i> Reconnect Google Drive
+      </button>
+    </div>
+  </div>
+
+  <!-- Google Credentials Setup Modal -->
+  <div class="modal-overlay" id="setup-modal">
+    <div class="modal-card" style="max-width: 540px; text-align: left;">
+      <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1rem;">
+        <div class="modal-icon" style="margin: 0; font-size: 2rem; color: var(--accent-cyan);">
+          <i class="fa-solid fa-gear"></i>
+        </div>
+        <div>
+          <h3 class="modal-title" style="margin: 0; font-size: 1.35rem;">Google OAuth 2.0 Setup</h3>
+          <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0;">Configure your Google Cloud Client ID</p>
+        </div>
+      </div>
+
+      <p class="modal-text" style="font-size: 0.85rem; margin-bottom: 1rem; line-height: 1.4;">
+        To sign in and stream files to Google Drive, an OAuth Client ID from Google Cloud Console is required:
+      </p>
+
+      <ol style="font-size: 0.825rem; color: var(--text-secondary); margin-bottom: 1.25rem; padding-left: 1.25rem; line-height: 1.6;">
+        <li>Open <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer" style="color: var(--accent-cyan);">Google Cloud Credentials</a>.</li>
+        <li>Click <strong>Create Credentials</strong> ➡️ <strong>OAuth client ID</strong>.</li>
+        <li>Application type: <strong>Web application</strong>.</li>
+        <li>Authorized JavaScript origins: add <code>http://localhost:3000</code>.</li>
+        <li>Copy your <strong>Client ID</strong> and paste below:</li>
+      </ol>
+
+      <div style="display: flex; flex-direction: column; gap: 0.85rem; margin-bottom: 1.5rem;">
+        <div>
+          <label style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.35rem;">Google Client ID <span style="color: var(--color-danger);">*</span></label>
+          <input type="text" id="setup-client-id" placeholder="123456789-abcdef.apps.googleusercontent.com" style="width: 100%; padding: 0.65rem 0.85rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); color: white; font-family: var(--font-mono); font-size: 0.8rem;">
+        </div>
+        <div>
+          <label style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.35rem;">Google Client Secret (Optional if in .env)</label>
+          <input type="password" id="setup-client-secret" placeholder="GOCSPX-..." style="width: 100%; padding: 0.65rem 0.85rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); color: white; font-family: var(--font-mono); font-size: 0.8rem;">
+        </div>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; gap: 0.75rem;">
+        <button class="btn btn-secondary" type="button" id="setup-cancel-btn">Cancel</button>
+        <button class="btn btn-primary" type="button" id="setup-save-btn">
+          <i class="fa-solid fa-floppy-disk"></i> Save & Initialize
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- Application Logic (ES Module) -->
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
