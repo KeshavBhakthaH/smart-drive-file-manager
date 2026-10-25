@@ -535,6 +535,18 @@
                   <h2 class="folder-view-title" id="subfolder-title">Folder Name</h2>
                   <p class="folder-view-desc" id="subfolder-desc">Client workspace deliverables & creative projects</p>
                 </div>
+
+                <!-- Tabs to switch between Initialization Setup and Deliverables -->
+                <div class="folder-view-tabs" id="project-view-mode-tabs" style="display: none;">
+                  <button class="folder-view-tab" id="tab-project-init" type="button">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i>
+                    <span>Initialization</span>
+                  </button>
+                  <button class="folder-view-tab active" id="tab-project-deliverables" type="button">
+                    <i class="fa-solid fa-photo-film"></i>
+                    <span>Deliverables</span>
+                  </button>
+                </div>
               </div>
 
               <!-- Projects inside this Client Folder (Only shown when viewing a Client folder) -->
@@ -550,6 +562,194 @@
                 </div>
                 <div class="client-projects-grid" id="client-projects-grid">
                   <!-- Dynamically populated project cards -->
+                </div>
+              </div>
+
+              <!-- Project Initialization Section (Module 2: Creative Setup & Scaffolding Dashboard) -->
+              <div class="project-initialization-section" id="project-initialization-section" style="display: none;">
+                <!-- Header Banner -->
+                <div class="init-banner-card">
+                  <div class="init-banner-left">
+                    <div class="init-banner-badge">
+                      <i class="fa-solid fa-wand-magic-sparkles"></i>
+                      <span>Project Initialization & Drive Scaffolding</span>
+                    </div>
+                    <h3 class="init-banner-title">Project Setup & Asset Scaffolding</h3>
+                    <p class="init-banner-desc">
+                      Configure your deliverables, write the creative brief & contract terms, and define required client assets. Submitting will scaffold matching folders directly in Google Drive.
+                    </p>
+                  </div>
+                  <div class="init-banner-stats">
+                    <div class="init-stat-pill">
+                      <span class="init-stat-num" id="init-stat-subfolders-count">0</span>
+                      <span class="init-stat-label">Subfolders</span>
+                    </div>
+                    <div class="init-stat-pill">
+                      <span class="init-stat-num" id="init-stat-resources-count">3</span>
+                      <span class="init-stat-label">Requirements</span>
+                    </div>
+                    <div class="init-stat-pill">
+                      <span class="init-stat-num" style="color: #38bdf8;" id="init-stat-status-badge">SETUP</span>
+                      <span class="init-stat-label">Phase</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 3 Main Sections Grid -->
+                <div class="init-sections-stack">
+
+                  <!-- 1. Subfolders / Deliverables Section -->
+                  <div class="init-card">
+                    <div class="init-card-header">
+                      <div class="init-card-header-left">
+                        <div class="init-icon-box" style="background: rgba(96, 165, 250, 0.15); color: #60a5fa; border: 1px solid rgba(96, 165, 250, 0.3);">
+                          <i class="fa-solid fa-folder-tree"></i>
+                        </div>
+                        <div>
+                          <h4 class="init-card-title">1. Subfolders & Deliverables</h4>
+                          <p class="init-card-desc">Define deliverable subfolders (e.g. Reel 1, Podcast Clip 1). Each folder is automatically scaffolded in Google Drive.</p>
+                        </div>
+                      </div>
+                      <span class="init-counter-badge" id="init-subfolders-badge">0 Folders Added</span>
+                    </div>
+
+                    <!-- Quick Batch Presets -->
+                    <div class="init-presets-bar">
+                      <span class="init-preset-label"><i class="fa-solid fa-bolt"></i> Quick Scaffolding:</span>
+                      <button class="btn-preset-chip" id="btn-preset-12-reels" type="button">+ 12 Reels</button>
+                      <button class="btn-preset-chip" id="btn-preset-5-clips" type="button">+ 5 Podcast Clips</button>
+                      <button class="btn-preset-chip" id="btn-preset-3-cuts" type="button">+ 3 Commercial Cuts</button>
+                    </div>
+
+                    <!-- Add Subfolder Input Row -->
+                    <div class="init-add-subfolder-row">
+                      <div class="init-input-wrap">
+                        <i class="fa-solid fa-folder-plus init-input-icon"></i>
+                        <input type="text" id="init-subfolder-input" class="init-input" placeholder="Enter subfolder title (e.g. Reel 1, Trailer Cut V1, Teaser)...">
+                      </div>
+                      <button class="btn-init-action" id="btn-add-subfolder" type="button">
+                        <i class="fa-solid fa-plus"></i> Add Subfolder
+                      </button>
+                    </div>
+
+                    <!-- Subfolders Container List -->
+                    <div class="init-subfolders-list" id="init-subfolders-list">
+                      <!-- Rendered dynamically as interactive chips/cards -->
+                      <div class="init-empty-inline-hint" id="init-subfolders-empty-hint">
+                        <i class="fa-regular fa-folder-open"></i>
+                        <span>No subfolders added yet. Type a name above or click a quick scaffolding preset.</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 2. Requirements Builder Section -->
+                  <div class="init-card">
+                    <div class="init-card-header">
+                      <div class="init-card-header-left">
+                        <div class="init-icon-box" style="background: rgba(216, 255, 0, 0.15); color: #d8ff00; border: 1px solid rgba(216, 255, 0, 0.3);">
+                          <i class="fa-solid fa-file-signature"></i>
+                        </div>
+                        <div>
+                          <h4 class="init-card-title">2. Requirements Builder (Brief & Contract)</h4>
+                          <p class="init-card-desc">Write your creative brief and contract terms. The brief will be compiled into <code>brief.txt</code> and saved to the Drive Resource Pack.</p>
+                        </div>
+                      </div>
+
+                      <!-- Subfolder Scope Selector Dropdown -->
+                      <div class="init-scope-group">
+                        <label for="init-requirement-scope" class="init-scope-label">
+                          <i class="fa-solid fa-crosshairs"></i> Scope Target:
+                        </label>
+                        <select id="init-requirement-scope" class="init-scope-select">
+                          <option value="">Global (Main Project)</option>
+                          <!-- Dynamically populated with added subfolders -->
+                        </select>
+                      </div>
+                    </div>
+
+                    <!-- Side-by-Side Dual Editor Layout -->
+                    <div class="init-dual-grid">
+                      <!-- Left: Creative Brief -->
+                      <div class="init-editor-block">
+                        <div class="init-editor-header">
+                          <label class="init-field-label" for="init-brief-text">
+                            <i class="fa-solid fa-compass-drafting" style="color: #38bdf8;"></i> Creative Brief & Specifications
+                          </label>
+                          <span class="init-editor-tag">Exports to brief.txt</span>
+                        </div>
+                        <textarea id="init-brief-text" class="init-textarea" rows="7" placeholder="e.g.&#10;• Resolution: 3840x2160 UHD 4K (16:9) and 1080x1920 (9:16 reels)&#10;• Target FPS: 23.976 fps&#10;• Color Space: Rec.709, ProRes 422 HQ Master export&#10;• Sound: Clean dialog, stereo mix with side-chain ducked background music&#10;• Visual Style: High energy, dynamic motion blur transitions, subtle film grain."></textarea>
+                      </div>
+
+                      <!-- Right: Contract Terms -->
+                      <div class="init-editor-block">
+                        <div class="init-editor-header">
+                          <label class="init-field-label" for="init-contract-terms">
+                            <i class="fa-solid fa-file-contract" style="color: #fbbf24;"></i> Contract & Delivery Terms
+                          </label>
+                          <span class="init-editor-tag">Binding Scope</span>
+                        </div>
+                        <textarea id="init-contract-terms" class="init-textarea" rows="7" placeholder="e.g.&#10;• Milestones: 50% initial setup advance, 50% upon final ProRes 4444 delivery.&#10;• Revisions: Includes 2 rounds of timecoded feedback via portal review.&#10;• Turnaround: V1 cut ready in 5 business days after all client assets are uploaded.&#10;• Extra Revisions: Billed at $85/hr upon mutual written consent."></textarea>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 3. Resource Request Builder Section -->
+                  <div class="init-card">
+                    <div class="init-card-header">
+                      <div class="init-card-header-left">
+                        <div class="init-icon-box" style="background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.3);">
+                          <i class="fa-solid fa-box-archive"></i>
+                        </div>
+                        <div>
+                          <h4 class="init-card-title">3. Resource Request Builder</h4>
+                          <p class="init-card-desc">Request assets from the client. File types will automatically generate dedicated subfolders inside the Drive <code>Resource Pack</code> folder.</p>
+                        </div>
+                      </div>
+                      <button class="btn-init-action btn-add-req-action" id="btn-add-resource-row" type="button">
+                        <i class="fa-solid fa-plus"></i> Add Requirement
+                      </button>
+                    </div>
+
+                    <!-- Quick Starter Chips -->
+                    <div class="init-presets-bar">
+                      <span class="init-preset-label"><i class="fa-solid fa-sparkles"></i> Quick Add:</span>
+                      <button class="btn-preset-chip" id="btn-quick-logo" type="button">+ Logo Vector</button>
+                      <button class="btn-preset-chip" id="btn-quick-footage" type="button">+ Raw Footage</button>
+                      <button class="btn-preset-chip" id="btn-quick-audio" type="button">+ Music / VO</button>
+                      <button class="btn-preset-chip" id="btn-quick-link" type="button">+ Reference Web Link</button>
+                    </div>
+
+                    <!-- Resource Requests Table/List -->
+                    <div class="init-resources-table-wrap">
+                      <div class="init-resources-list" id="init-resources-list">
+                        <!-- Populated dynamically with rows -->
+                      </div>
+                    </div>
+                  </div>
+
+                </div>
+
+                <!-- Sticky Bottom Action Footer -->
+                <div class="init-submit-footer">
+                  <div class="init-footer-info">
+                    <div class="init-summary-chips">
+                      <span class="init-badge-mini" id="init-footer-subfolders-summary">0 Subfolders</span>
+                      <span class="init-badge-mini" id="init-footer-resources-summary">3 Asset Folders</span>
+                      <span class="init-badge-mini" id="init-footer-brief-summary">Brief: Ready</span>
+                    </div>
+                    <p class="init-footer-note">
+                      <i class="fa-solid fa-circle-info"></i> Clicking Submit Setup will save all requirements and scaffold the Google Drive folder hierarchy in real-time.
+                    </p>
+                  </div>
+                  <div class="init-footer-actions">
+                    <button class="btn btn-secondary" id="btn-init-cancel" type="button">
+                      Cancel
+                    </button>
+                    <button class="btn-submit-setup" id="btn-submit-setup" type="button">
+                      <i class="fa-solid fa-rocket"></i>
+                      <span>Submit Setup</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 

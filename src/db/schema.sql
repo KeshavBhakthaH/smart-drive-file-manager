@@ -36,17 +36,51 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS idx_sessions_lookup ON sessions(session_id, expires_at)
 WHERE revoked_at IS NULL;
 
+-- Module 2: Resource Types Enum
+CREATE TYPE resource_type AS ENUM ('file_image', 'file_video', 'file_audio', 'file_any', 'link');
+
 -- Create Projects Table
 CREATE TABLE IF NOT EXISTS projects (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     title VARCHAR(255) NOT NULL,
     description TEXT,
     created_by UUID REFERENCES users(id) ON DELETE CASCADE,
-    client_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    client_id UUID REFERENCES users(id) ON DELETE RESTRICT,
+    drive_root_id VARCHAR(255),
+    drive_resource_pack_id VARCHAR(255),
     drive_folder_id VARCHAR(255),
-    status VARCHAR(50) DEFAULT 'active',
+    status VARCHAR(50) DEFAULT 'setup',
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Project Subfolders Table (e.g. "Reel 1", "Podcast Clip 1")
+CREATE TABLE IF NOT EXISTS project_subfolders (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id UUID REFERENCES projects(id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL,
+    drive_folder_id VARCHAR(255),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Project Requirements Table (Brief and Contract)
+CREATE TABLE IF NOT EXISTS project_requirements (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id UUID REFERENCES projects(id) ON DELETE CASCADE,
+    subfolder_id UUID REFERENCES project_subfolders(id) ON DELETE CASCADE,
+    brief_text TEXT,
+    contract_terms TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Resource Requests Table (Requested client assets)
+CREATE TABLE IF NOT EXISTS resource_requests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    requirement_id UUID REFERENCES project_requirements(id) ON DELETE CASCADE,
+    item_name VARCHAR(255) NOT NULL,
+    expected_type resource_type NOT NULL,
+    drive_folder_id VARCHAR(255),
+    is_fulfilled BOOLEAN DEFAULT FALSE
 );
 
 -- Create Project Members Table
@@ -70,3 +104,4 @@ CREATE TABLE IF NOT EXISTS project_assets (
     visibility VARCHAR(50) DEFAULT 'shared',
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
+

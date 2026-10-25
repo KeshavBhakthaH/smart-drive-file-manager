@@ -15,6 +15,7 @@ import {
   ReconsentRequiredError,
 } from './services/googleAuth.js';
 import { requireAuth } from './middleware/auth.js';
+import { createDriveFolder, uploadTextFileToDrive } from './services/driveService.js';
 
 export const app = express();
 
@@ -693,6 +694,353 @@ app.delete('/api/me', requireAuth, async (req: Request, res: Response): Promise<
   } catch (err: any) {
     console.error('[Delete /api/me Error]', err);
     res.status(500).json({ error: 'deletion_failed', message: err.message });
+  }
+});
+
+/**
+ * =========================================================================
+ * Module 2: Project Initialization & Drive Scaffolding Engine
+ * =========================================================================
+ */
+
+async function getAccessTokenForUser(uid: string): Promise<string | null> {
+  try {
+    const user = await db.getUser(uid);
+    if (user && user.encrypted_refresh_token) {
+      const { accessToken } = await mintFreshAccessToken(user.encrypted_refresh_token, user.uid);
+      return accessToken;
+    }
+  } catch (err: any) {
+    console.warn(`[Drive Scaffolding Token Notice] ${uid}:`, err.message);
+  }
+  return null;
+}
+
+function getParamId(param: string | string[]): string {
+  return Array.isArray(param) ? param[0] : param;
+}
+
+/**
+ * GET /api/clients
+ * Lists all registered clients for client selection dropdowns
+ */
+app.get('/api/clients', requireAuth, async (_req: Request, res: Response): Promise<void> => {
+  try {
+    const clients = await db.listClients();
+    res.status(200).json({
+      ok: true,
+      clients: clients.map((c) => ({
+        id: c.id || c.uid,
+        uid: c.uid,
+        name: c.display_name || c.company_name || c.email,
+        displayName: c.display_name,
+        companyName: c.company_name,
+        email: c.email,
+        driveFolderId: c.drive_folder_id,
+      })),
+    });
+  } catch (err: any) {
+    console.error('[GET /api/clients Error]', err);
+    res.status(500).json({ error: 'fetch_clients_failed', message: err.message });
+  }
+});
+
+/**
+ * GET /api/projects
+ * Lists projects, optionally filtered by client_id
+ */
+app.get('/api/projects', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const rawClientId = req.query.client_id;
+    const clientId = typeof rawClientId === 'string' ? rawClientId : undefined;
+    const projects = await db.listProjects(clientId);
+    res.status(200).json({ ok: true, projects });
+  } catch (err: any) {
+    console.error('[GET /api/projects Error]', err);
+    res.status(500).json({ error: 'fetch_projects_failed', message: err.message });
+  }
+});
+
+/**
+ * GET /api/projects/:id
+ * Fetches single project with its subfolders, requirements, and requested resources
+ */
+app.get('/api/projects/:id', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  const id = getParamId(req.params.id);
+  try {
+    const project = await db.getProject(id);
+    if (!project) {
+      res.status(404).json({ error: 'project_not_found', message: 'Project not found' });
+      return;
+    }
+
+    const subfolders = await db.getProjectSubfolders(id);
+    const { requirements } = await db.getProjectRequirements(id);
+
+    res.status(200).json({
+      ok: true,
+      project: {
+        ...project,
+        subfolders,
+        requirements,
+      },
+    });
+  } catch (err: any) {
+    console.error(`[GET /api/projects/${id} Error]`, err);
+    res.status(500).json({ error: 'fetch_project_failed', message: err.message });
+  }
+});
+
+/**
+ * POST /api/projects
+ * Creates a project in DB, calls Google Drive API to create drive_root_id
+ * AND automatically creates "Resource Pack" subfolder inside it (drive_resource_pack_id).
+ */
+app.post('/api/projects', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  const uid = req.userUid!;
+  const { title, client_id, clientId, client_name, clientName, description, parent_folder_id, parentFolderId } = req.body;
+
+  if (!title || typeof title !== 'string' || title.trim().length === 0) {
+    res.status(400).json({ error: 'invalid_title', message: 'Project title is required.' });
+    return;
+  }
+
+  try {
+    let effectiveClientId = client_id || clientId || null;
+
+    // If client_name provided and no client_id, find or create client
+    const targetClientName = client_name || clientName;
+    if (!effectiveClientId && targetClientName && typeof targetClientName === 'string') {
+      const client = await db.findOrCreateClient(targetClientName.trim());
+      effectiveClientId = client.id || client.uid;
+    }
+
+    // Attempt to mint access token for Drive operations
+    const accessToken = await getAccessTokenForUser(uid);
+
+    // Determine parent folder for project root: parent_folder_id, client's folder, or user's folder
+    let targetParentId = parent_folder_id || parentFolderId || null;
+    if (!targetParentId && effectiveClientId) {
+      const clientUser = await db.getUser(effectiveClientId);
+      if (clientUser && clientUser.drive_folder_id) {
+        targetParentId = clientUser.drive_folder_id;
+      }
+    }
+    if (!targetParentId) {
+      const currentUser = await db.getUser(uid);
+      if (currentUser && currentUser.drive_folder_id) {
+        targetParentId = currentUser.drive_folder_id;
+      }
+    }
+
+    // 1. Create drive_root_id
+    const rootFolder = await createDriveFolder(accessToken, title.trim(), targetParentId);
+    const drive_root_id = rootFolder.id;
+
+    // 2. Automatically create "Resource Pack" inside drive_root_id
+    const resourcePackFolder = await createDriveFolder(accessToken, 'Resource Pack', drive_root_id);
+    const drive_resource_pack_id = resourcePackFolder.id;
+
+    // 3. Insert project into DB
+    const project = await db.createProject({
+      title: title.trim(),
+      client_id: effectiveClientId,
+      created_by: uid,
+      drive_root_id,
+      drive_resource_pack_id,
+      status: 'setup',
+      description: description || null,
+    });
+
+    res.status(201).json({
+      ok: true,
+      project,
+    });
+  } catch (err: any) {
+    console.error('[POST /api/projects Error]', err);
+    res.status(500).json({ error: 'project_creation_failed', message: err.message });
+  }
+});
+
+/**
+ * POST /api/projects/:id/subfolders
+ * Creates a subfolder (e.g. "Reel 1", "Podcast Clip 1") in DB and corresponding folder inside Drive root.
+ */
+app.post('/api/projects/:id/subfolders', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  const uid = req.userUid!;
+  const id = getParamId(req.params.id);
+  const { title } = req.body;
+
+  if (!title || typeof title !== 'string' || title.trim().length === 0) {
+    res.status(400).json({ error: 'invalid_title', message: 'Subfolder title is required.' });
+    return;
+  }
+
+  try {
+    const project = await db.getProject(id);
+    if (!project) {
+      res.status(404).json({ error: 'project_not_found', message: 'Project not found.' });
+      return;
+    }
+
+    // Create subfolder inside Drive Root
+    const accessToken = await getAccessTokenForUser(uid);
+    const driveFolder = await createDriveFolder(accessToken, title.trim(), project.drive_root_id);
+
+    // Save in DB
+    const subfolder = await db.createProjectSubfolder({
+      project_id: id,
+      title: title.trim(),
+      drive_folder_id: driveFolder.id,
+    });
+
+    res.status(201).json({
+      ok: true,
+      subfolder,
+    });
+  } catch (err: any) {
+    console.error(`[POST /api/projects/${id}/subfolders Error]`, err);
+    res.status(500).json({ error: 'subfolder_creation_failed', message: err.message });
+  }
+});
+
+/**
+ * GET /api/projects/:id/subfolders
+ * Lists subfolders for a project
+ */
+app.get('/api/projects/:id/subfolders', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  const id = getParamId(req.params.id);
+  try {
+    const project = await db.getProject(id);
+    if (!project) {
+      res.status(404).json({ error: 'project_not_found', message: 'Project not found.' });
+      return;
+    }
+
+    const subfolders = await db.getProjectSubfolders(id);
+    res.status(200).json({ ok: true, subfolders });
+  } catch (err: any) {
+    console.error(`[GET /api/projects/${id}/subfolders Error]`, err);
+    res.status(500).json({ error: 'fetch_subfolders_failed', message: err.message });
+  }
+});
+
+/**
+ * POST /api/projects/:id/requirements
+ * Receives Brief, Contract, and array of requested resources:
+ * - Saves brief and contract to DB.
+ * - Generates brief.txt and uploads directly into Drive "Resource Pack" folder.
+ * - Loops through resources: creates subfolder inside "Resource Pack" for file types, skips link types.
+ * - Updates project status.
+ */
+app.post('/api/projects/:id/requirements', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  const uid = req.userUid!;
+  const id = getParamId(req.params.id);
+  const {
+    brief_text,
+    briefText,
+    brief,
+    contract_terms,
+    contractTerms,
+    contract,
+    subfolder_id,
+    subfolderId,
+    resources,
+    resource_requests,
+  } = req.body;
+
+  const effectiveBrief = brief_text ?? briefText ?? brief ?? '';
+  const effectiveContract = contract_terms ?? contractTerms ?? contract ?? '';
+  const effectiveSubfolderId = subfolder_id ?? subfolderId ?? null;
+  const rawResources = Array.isArray(resources) ? resources : Array.isArray(resource_requests) ? resource_requests : [];
+
+  try {
+    const project = await db.getProject(id);
+    if (!project) {
+      res.status(404).json({ error: 'project_not_found', message: 'Project not found.' });
+      return;
+    }
+
+    const accessToken = await getAccessTokenForUser(uid);
+
+    // 1. Save brief and contract to database
+    const requirement = await db.createProjectRequirements({
+      project_id: id,
+      subfolder_id: effectiveSubfolderId,
+      brief_text: effectiveBrief,
+      contract_terms: effectiveContract,
+    });
+
+    // 2. Generate brief.txt and upload directly into Drive "Resource Pack" folder
+    if (project.drive_resource_pack_id && effectiveBrief.trim().length > 0) {
+      await uploadTextFileToDrive(
+        accessToken,
+        project.drive_resource_pack_id,
+        'brief.txt',
+        effectiveBrief
+      );
+    }
+
+    // 3. Loop through requested resources
+    const savedResources = [];
+    for (const item of rawResources) {
+      const itemName = item.item_name || item.itemName || item.name;
+      const expectedType = item.expected_type || item.expectedType || item.type || 'file_any';
+
+      if (!itemName || typeof itemName !== 'string') continue;
+
+      let driveFolderId: string | null = null;
+
+      // If expected_type is a file type, use Drive API to create a subfolder inside "Resource Pack"
+      if (expectedType !== 'link') {
+        const packFolderId = project.drive_resource_pack_id || project.drive_root_id;
+        const resFolder = await createDriveFolder(accessToken, itemName.trim(), packFolderId);
+        driveFolderId = resFolder.id;
+      }
+
+      const resourceReq = await db.createResourceRequest({
+        requirement_id: requirement.id,
+        item_name: itemName.trim(),
+        expected_type: expectedType,
+        drive_folder_id: driveFolderId,
+      });
+
+      savedResources.push(resourceReq);
+    }
+
+    // 4. Update project status to 'active'
+    await db.updateProjectStatus(id, 'active');
+
+    res.status(201).json({
+      ok: true,
+      requirement,
+      resources: savedResources,
+      message: 'Project setup submitted successfully and Drive scaffolding generated.',
+    });
+  } catch (err: any) {
+    console.error(`[POST /api/projects/${id}/requirements Error]`, err);
+    res.status(500).json({ error: 'requirements_creation_failed', message: err.message });
+  }
+});
+
+/**
+ * GET /api/projects/:id/requirements
+ * Fetches requirements and resource requests for a project
+ */
+app.get('/api/projects/:id/requirements', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  const id = getParamId(req.params.id);
+  try {
+    const project = await db.getProject(id);
+    if (!project) {
+      res.status(404).json({ error: 'project_not_found', message: 'Project not found.' });
+      return;
+    }
+
+    const data = await db.getProjectRequirements(id);
+    res.status(200).json({ ok: true, ...data });
+  } catch (err: any) {
+    console.error(`[GET /api/projects/${id}/requirements Error]`, err);
+    res.status(500).json({ error: 'fetch_requirements_failed', message: err.message });
   }
 });
 

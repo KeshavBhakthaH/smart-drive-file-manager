@@ -9,6 +9,7 @@ import { config } from '../config.js';
 process.env.NOCHECKFULLQUERYUSAGE = 'true';
 
 export type UserRole = 'client' | 'creative' | 'admin';
+export type ResourceType = 'file_image' | 'file_video' | 'file_audio' | 'file_any' | 'link';
 
 export interface User {
   uid: string;
@@ -34,6 +35,46 @@ export interface UpsertUserInput {
   encrypted_refresh_token?: string | null;
 }
 
+export interface Project {
+  id: string;
+  title: string;
+  description?: string | null;
+  created_by?: string | null;
+  client_id?: string | null;
+  drive_root_id?: string | null;
+  drive_resource_pack_id?: string | null;
+  drive_folder_id?: string | null;
+  status: string;
+  created_at: Date;
+  updated_at?: Date;
+}
+
+export interface ProjectSubfolder {
+  id: string;
+  project_id: string;
+  title: string;
+  drive_folder_id?: string | null;
+  created_at: Date;
+}
+
+export interface ProjectRequirement {
+  id: string;
+  project_id: string;
+  subfolder_id?: string | null;
+  brief_text?: string | null;
+  contract_terms?: string | null;
+  created_at: Date;
+}
+
+export interface ResourceRequest {
+  id: string;
+  requirement_id: string;
+  item_name: string;
+  expected_type: ResourceType;
+  drive_folder_id?: string | null;
+  is_fulfilled: boolean;
+}
+
 export interface DatabaseService {
   pool: Pool;
   isEmbedded: boolean;
@@ -47,6 +88,41 @@ export interface DatabaseService {
   compareAndSetUserFolder(uid: string, folderId: string): Promise<{ winnerId: string; won: boolean }>;
   clearRefreshToken(uid: string): Promise<void>;
   deleteUser(uid: string): Promise<boolean>;
+  createProject(data: {
+    title: string;
+    client_id?: string | null;
+    created_by?: string | null;
+    drive_root_id?: string | null;
+    drive_resource_pack_id?: string | null;
+    status?: string;
+    description?: string | null;
+  }): Promise<Project>;
+  getProject(id: string): Promise<Project | null>;
+  listProjects(clientId?: string): Promise<Project[]>;
+  updateProjectStatus(id: string, status: string): Promise<Project | null>;
+  createProjectSubfolder(data: {
+    project_id: string;
+    title: string;
+    drive_folder_id?: string | null;
+  }): Promise<ProjectSubfolder>;
+  getProjectSubfolders(projectId: string): Promise<ProjectSubfolder[]>;
+  createProjectRequirements(data: {
+    project_id: string;
+    subfolder_id?: string | null;
+    brief_text?: string | null;
+    contract_terms?: string | null;
+  }): Promise<ProjectRequirement>;
+  createResourceRequest(data: {
+    requirement_id: string;
+    item_name: string;
+    expected_type: ResourceType;
+    drive_folder_id?: string | null;
+  }): Promise<ResourceRequest>;
+  getProjectRequirements(projectId: string): Promise<{
+    requirements: (ProjectRequirement & { resources: ResourceRequest[] })[];
+  }>;
+  listClients(): Promise<User[]>;
+  findOrCreateClient(name: string, email?: string): Promise<User>;
   close(): Promise<void>;
 }
 
@@ -55,6 +131,7 @@ const FALLBACK_SCHEMA_SQL = `
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 CREATE TYPE user_role AS ENUM ('client', 'creative', 'admin');
+CREATE TYPE resource_type AS ENUM ('file_image', 'file_video', 'file_audio', 'file_any', 'link');
 
 CREATE TABLE IF NOT EXISTS users (
     uid                     UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -90,11 +167,39 @@ CREATE TABLE IF NOT EXISTS projects (
     title VARCHAR(255) NOT NULL,
     description TEXT,
     created_by UUID REFERENCES users(id) ON DELETE CASCADE,
-    client_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    client_id UUID REFERENCES users(id) ON DELETE RESTRICT,
+    drive_root_id VARCHAR(255),
+    drive_resource_pack_id VARCHAR(255),
     drive_folder_id VARCHAR(255),
-    status VARCHAR(50) DEFAULT 'active',
+    status VARCHAR(50) DEFAULT 'setup',
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS project_subfolders (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id UUID REFERENCES projects(id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL,
+    drive_folder_id VARCHAR(255),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS project_requirements (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id UUID REFERENCES projects(id) ON DELETE CASCADE,
+    subfolder_id UUID REFERENCES project_subfolders(id) ON DELETE CASCADE,
+    brief_text TEXT,
+    contract_terms TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS resource_requests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    requirement_id UUID REFERENCES project_requirements(id) ON DELETE CASCADE,
+    item_name VARCHAR(255) NOT NULL,
+    expected_type resource_type NOT NULL,
+    drive_folder_id VARCHAR(255),
+    is_fulfilled BOOLEAN DEFAULT FALSE
 );
 
 CREATE TABLE IF NOT EXISTS project_members (
@@ -390,6 +495,166 @@ export function createDatabaseService(connectionString?: string): DatabaseServic
     async deleteUser(uid: string): Promise<boolean> {
       const res = await activePool.query('DELETE FROM users WHERE uid = $1 OR id = $1', [uid]);
       return (res.rowCount ?? 0) > 0;
+    },
+
+    async createProject(data: {
+      title: string;
+      client_id?: string | null;
+      created_by?: string | null;
+      drive_root_id?: string | null;
+      drive_resource_pack_id?: string | null;
+      status?: string;
+      description?: string | null;
+    }): Promise<Project> {
+      const {
+        title,
+        client_id = null,
+        created_by = null,
+        drive_root_id = null,
+        drive_resource_pack_id = null,
+        status = 'setup',
+        description = null,
+      } = data;
+
+      const res = await activePool.query<Project>(
+        `INSERT INTO projects (title, client_id, created_by, drive_root_id, drive_resource_pack_id, drive_folder_id, status, description, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $4, $6, $7, NOW(), NOW())
+         RETURNING *`,
+        [title, client_id, created_by, drive_root_id, drive_resource_pack_id, status, description]
+      );
+      return res.rows[0];
+    },
+
+    async getProject(id: string): Promise<Project | null> {
+      const res = await activePool.query<Project>('SELECT * FROM projects WHERE id = $1', [id]);
+      return res.rows[0] || null;
+    },
+
+    async listProjects(clientId?: string): Promise<Project[]> {
+      if (clientId) {
+        const res = await activePool.query<Project>(
+          'SELECT * FROM projects WHERE client_id = $1 ORDER BY created_at DESC',
+          [clientId]
+        );
+        return res.rows;
+      }
+      const res = await activePool.query<Project>('SELECT * FROM projects ORDER BY created_at DESC');
+      return res.rows;
+    },
+
+    async updateProjectStatus(id: string, status: string): Promise<Project | null> {
+      const res = await activePool.query<Project>(
+        `UPDATE projects SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *`,
+        [status, id]
+      );
+      return res.rows[0] || null;
+    },
+
+    async createProjectSubfolder(data: {
+      project_id: string;
+      title: string;
+      drive_folder_id?: string | null;
+    }): Promise<ProjectSubfolder> {
+      const { project_id, title, drive_folder_id = null } = data;
+      const res = await activePool.query<ProjectSubfolder>(
+        `INSERT INTO project_subfolders (project_id, title, drive_folder_id, created_at)
+         VALUES ($1, $2, $3, NOW())
+         RETURNING *`,
+        [project_id, title, drive_folder_id]
+      );
+      return res.rows[0];
+    },
+
+    async getProjectSubfolders(projectId: string): Promise<ProjectSubfolder[]> {
+      const res = await activePool.query<ProjectSubfolder>(
+        'SELECT * FROM project_subfolders WHERE project_id = $1 ORDER BY created_at ASC',
+        [projectId]
+      );
+      return res.rows;
+    },
+
+    async createProjectRequirements(data: {
+      project_id: string;
+      subfolder_id?: string | null;
+      brief_text?: string | null;
+      contract_terms?: string | null;
+    }): Promise<ProjectRequirement> {
+      const { project_id, subfolder_id = null, brief_text = null, contract_terms = null } = data;
+      const res = await activePool.query<ProjectRequirement>(
+        `INSERT INTO project_requirements (project_id, subfolder_id, brief_text, contract_terms, created_at)
+         VALUES ($1, $2, $3, $4, NOW())
+         RETURNING *`,
+        [project_id, subfolder_id, brief_text, contract_terms]
+      );
+      return res.rows[0];
+    },
+
+    async createResourceRequest(data: {
+      requirement_id: string;
+      item_name: string;
+      expected_type: ResourceType;
+      drive_folder_id?: string | null;
+    }): Promise<ResourceRequest> {
+      const { requirement_id, item_name, expected_type, drive_folder_id = null } = data;
+      const res = await activePool.query<ResourceRequest>(
+        `INSERT INTO resource_requests (requirement_id, item_name, expected_type, drive_folder_id, is_fulfilled)
+         VALUES ($1, $2, $3, $4, FALSE)
+         RETURNING *`,
+        [requirement_id, item_name, expected_type, drive_folder_id]
+      );
+      return res.rows[0];
+    },
+
+    async getProjectRequirements(projectId: string): Promise<{
+      requirements: (ProjectRequirement & { resources: ResourceRequest[] })[];
+    }> {
+      const reqRes = await activePool.query<ProjectRequirement>(
+        'SELECT * FROM project_requirements WHERE project_id = $1 ORDER BY created_at ASC',
+        [projectId]
+      );
+
+      const requirements: (ProjectRequirement & { resources: ResourceRequest[] })[] = [];
+      for (const req of reqRes.rows) {
+        const resRes = await activePool.query<ResourceRequest>(
+          'SELECT * FROM resource_requests WHERE requirement_id = $1 ORDER BY id ASC',
+          [req.id]
+        );
+        requirements.push({
+          ...req,
+          resources: resRes.rows,
+        });
+      }
+
+      return { requirements };
+    },
+
+    async listClients(): Promise<User[]> {
+      const res = await activePool.query<User>(
+        `SELECT * FROM users WHERE role = 'client' ORDER BY display_name ASC, email ASC`
+      );
+      return res.rows;
+    },
+
+    async findOrCreateClient(name: string, email?: string): Promise<User> {
+      const existing = await activePool.query<User>(
+        `SELECT * FROM users WHERE role = 'client' AND (display_name = $1 OR company_name = $1) LIMIT 1`,
+        [name]
+      );
+      if (existing.rows.length > 0) {
+        return existing.rows[0];
+      }
+
+      const clientEmail = email || `client-${name.toLowerCase().replace(/[^a-z0-9]/g, '')}@cit.local`;
+      const googleSub = `client-${crypto.randomUUID()}`;
+      const uid = crypto.randomUUID();
+
+      const created = await activePool.query<User>(
+        `INSERT INTO users (uid, id, google_sub_id, email, display_name, company_name, role, created_at, updated_at)
+         VALUES ($1, $1, $2, $3, $4, $4, 'client', NOW(), NOW())
+         RETURNING *`,
+        [uid, googleSub, clientEmail, name]
+      );
+      return created.rows[0];
     },
 
     async close(): Promise<void> {

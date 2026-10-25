@@ -59,6 +59,9 @@ const state = {
     },
     defaultSummary: '11GB of 15GB used',
   },
+  initSubfolders: [],
+  initResources: [],
+  currentProjectTab: 'deliverables',
 };
 
 // UI Elements
@@ -128,6 +131,35 @@ const el = {
   projectSubfolderDrawer: document.getElementById('projects-folder-view'),
   projectsFolderView: document.getElementById('projects-folder-view'),
   projectDeliverablesSection: document.getElementById('project-deliverables-section'),
+  projectInitializationSection: document.getElementById('project-initialization-section'),
+  projectViewModeTabs: document.getElementById('project-view-mode-tabs'),
+  tabProjectInit: document.getElementById('tab-project-init'),
+  tabProjectDeliverables: document.getElementById('tab-project-deliverables'),
+  initSubfolderInput: document.getElementById('init-subfolder-input'),
+  btnAddSubfolder: document.getElementById('btn-add-subfolder'),
+  initSubfoldersList: document.getElementById('init-subfolders-list'),
+  initSubfoldersEmptyHint: document.getElementById('init-subfolders-empty-hint'),
+  initSubfoldersBadge: document.getElementById('init-subfolders-badge'),
+  initStatSubfoldersCount: document.getElementById('init-stat-subfolders-count'),
+  initStatResourcesCount: document.getElementById('init-stat-resources-count'),
+  initStatStatusBadge: document.getElementById('init-stat-status-badge'),
+  initRequirementScope: document.getElementById('init-requirement-scope'),
+  initBriefText: document.getElementById('init-brief-text'),
+  initContractTerms: document.getElementById('init-contract-terms'),
+  btnAddResourceRow: document.getElementById('btn-add-resource-row'),
+  initResourcesList: document.getElementById('init-resources-list'),
+  initFooterSubfoldersSummary: document.getElementById('init-footer-subfolders-summary'),
+  initFooterResourcesSummary: document.getElementById('init-footer-resources-summary'),
+  initFooterBriefSummary: document.getElementById('init-footer-brief-summary'),
+  btnSubmitSetup: document.getElementById('btn-submit-setup'),
+  btnInitCancel: document.getElementById('btn-init-cancel'),
+  btnPreset12Reels: document.getElementById('btn-preset-12-reels'),
+  btnPreset5Clips: document.getElementById('btn-preset-5-clips'),
+  btnPreset3Cuts: document.getElementById('btn-preset-3-cuts'),
+  btnQuickLogo: document.getElementById('btn-quick-logo'),
+  btnQuickFootage: document.getElementById('btn-quick-footage'),
+  btnQuickAudio: document.getElementById('btn-quick-audio'),
+  btnQuickLink: document.getElementById('btn-quick-link'),
   subfolderRoleTag: document.getElementById('subfolder-role-tag'),
   subfolderTitle: document.getElementById('subfolder-title'),
   subfolderPath: document.getElementById('subfolder-path'),
@@ -2317,6 +2349,358 @@ async function renderClientProjects(clientFolder) {
 }
 
 /**
+ * =========================================================================
+ * Module 2: Project Initialization & Requirements Builder (State & Logic)
+ * =========================================================================
+ */
+
+/**
+ * Renders the interactive subfolders chip list and updates counts & scope selector
+ */
+function renderInitSubfolders() {
+  if (!el.initSubfoldersList) return;
+
+  const count = state.initSubfolders.length;
+  if (el.initSubfoldersBadge) {
+    el.initSubfoldersBadge.textContent = `${count} Folder${count === 1 ? '' : 's'} Added`;
+  }
+  if (el.initStatSubfoldersCount) {
+    el.initStatSubfoldersCount.textContent = count;
+  }
+  if (el.initFooterSubfoldersSummary) {
+    el.initFooterSubfoldersSummary.textContent = `${count} Subfolder${count === 1 ? '' : 's'}`;
+  }
+
+  // Update scope dropdown
+  if (el.initRequirementScope) {
+    const currentVal = el.initRequirementScope.value;
+    el.initRequirementScope.innerHTML = '<option value="">Global (Main Project)</option>';
+    state.initSubfolders.forEach((sub) => {
+      const opt = document.createElement('option');
+      opt.value = sub.id || sub.title;
+      opt.textContent = `Subfolder: ${sub.title}`;
+      el.initRequirementScope.appendChild(opt);
+    });
+    if (currentVal) el.initRequirementScope.value = currentVal;
+  }
+
+  if (count === 0) {
+    el.initSubfoldersList.innerHTML = `
+      <div class="init-empty-inline-hint" id="init-subfolders-empty-hint">
+        <i class="fa-regular fa-folder-open"></i>
+        <span>No subfolders added yet. Type a title above or click a quick scaffolding preset.</span>
+      </div>
+    `;
+    return;
+  }
+
+  el.initSubfoldersList.innerHTML = '';
+  state.initSubfolders.forEach((sub, idx) => {
+    const chip = document.createElement('div');
+    chip.className = 'init-subfolder-chip';
+    chip.innerHTML = `
+      <i class="fa-solid fa-folder init-chip-icon"></i>
+      <span class="init-chip-title">${escapeHtml(sub.title)}</span>
+      <button class="init-chip-remove" type="button" data-index="${idx}" title="Remove subfolder">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    `;
+
+    chip.querySelector('.init-chip-remove')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      state.initSubfolders.splice(idx, 1);
+      renderInitSubfolders();
+    });
+
+    el.initSubfoldersList.appendChild(chip);
+  });
+}
+
+function addInitSubfolder(title) {
+  const clean = title?.trim();
+  if (!clean) return;
+  // Prevent duplicate titles
+  if (state.initSubfolders.some((s) => s.title.toLowerCase() === clean.toLowerCase())) {
+    showToast(`"${clean}" has already been added.`, 'info');
+    return;
+  }
+  state.initSubfolders.push({ title: clean });
+  renderInitSubfolders();
+}
+
+/**
+ * Renders the dynamic resource request rows
+ */
+function renderInitResources() {
+  if (!el.initResourcesList) return;
+
+  const count = state.initResources.length;
+  if (el.initStatResourcesCount) {
+    el.initStatResourcesCount.textContent = count;
+  }
+  if (el.initFooterResourcesSummary) {
+    const fileCount = state.initResources.filter((r) => r.type !== 'link').length;
+    el.initFooterResourcesSummary.textContent = `${fileCount} Drive Folders`;
+  }
+
+  el.initResourcesList.innerHTML = '';
+
+  state.initResources.forEach((item, idx) => {
+    const row = document.createElement('div');
+    row.className = 'init-resource-row';
+
+    const isLink = item.type === 'link';
+    const driveTagText = isLink
+      ? '<i class="fa-solid fa-link"></i> Web Link (No Drive Folder)'
+      : `<i class="fa-solid fa-folder"></i> /Resource Pack/${escapeHtml(item.name || 'Folder')}`;
+
+    row.innerHTML = `
+      <div class="init-row-num">${idx + 1}</div>
+      <input type="text" class="init-row-input" placeholder="e.g. Logo Vector, Raw Footage..." value="${escapeHtml(item.name)}" data-index="${idx}">
+      <select class="init-row-select" data-index="${idx}">
+        <option value="file_image" ${item.type === 'file_image' ? 'selected' : ''}>Image (PNG, JPG, SVG)</option>
+        <option value="file_video" ${item.type === 'file_video' ? 'selected' : ''}>Video (MP4, MOV, Raw)</option>
+        <option value="file_audio" ${item.type === 'file_audio' ? 'selected' : ''}>Audio (Music, VO, SFX)</option>
+        <option value="file_any" ${item.type === 'file_any' ? 'selected' : ''}>Any File / Document</option>
+        <option value="link" ${item.type === 'link' ? 'selected' : ''}>Web Link (Figma, Reference)</option>
+      </select>
+      <div class="init-drive-target-tag ${isLink ? 'link-type' : ''}">
+        ${driveTagText}
+      </div>
+      <button class="btn-row-delete" type="button" data-index="${idx}" title="Delete requirement">
+        <i class="fa-solid fa-trash-can"></i>
+      </button>
+    `;
+
+    // Input listener
+    const input = row.querySelector('.init-row-input');
+    input?.addEventListener('input', (e) => {
+      item.name = e.target.value;
+      const tag = row.querySelector('.init-drive-target-tag');
+      if (tag && item.type !== 'link') {
+        tag.innerHTML = `<i class="fa-solid fa-folder"></i> /Resource Pack/${escapeHtml(item.name || 'Folder')}`;
+      }
+    });
+
+    // Select listener
+    const select = row.querySelector('.init-row-select');
+    select?.addEventListener('change', (e) => {
+      item.type = e.target.value;
+      renderInitResources();
+    });
+
+    // Delete listener
+    const delBtn = row.querySelector('.btn-row-delete');
+    delBtn?.addEventListener('click', () => {
+      state.initResources.splice(idx, 1);
+      renderInitResources();
+    });
+
+    el.initResourcesList.appendChild(row);
+  });
+}
+
+function addInitResource(name, type = 'file_any') {
+  state.initResources.push({
+    id: `req-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+    name: name || '',
+    type,
+  });
+  renderInitResources();
+}
+
+/**
+ * Switches project view mode between 'init' and 'deliverables'
+ */
+function switchProjectTab(tab) {
+  state.currentProjectTab = tab;
+
+  if (tab === 'init') {
+    if (el.tabProjectInit) el.tabProjectInit.classList.add('active');
+    if (el.tabProjectDeliverables) el.tabProjectDeliverables.classList.remove('active');
+    if (el.projectInitializationSection) el.projectInitializationSection.style.display = 'flex';
+    if (el.projectDeliverablesSection) el.projectDeliverablesSection.style.display = 'none';
+  } else {
+    if (el.tabProjectDeliverables) el.tabProjectDeliverables.classList.add('active');
+    if (el.tabProjectInit) el.tabProjectInit.classList.remove('active');
+    if (el.projectDeliverablesSection) el.projectDeliverablesSection.style.display = 'flex';
+    if (el.projectInitializationSection) el.projectInitializationSection.style.display = 'none';
+  }
+}
+
+/**
+ * Initializes the Project Initialization view for the given project folder
+ */
+async function loadProjectInitialization(folder) {
+  if (!folder) return;
+
+  // Show tabs in header
+  if (el.projectViewModeTabs) {
+    el.projectViewModeTabs.style.display = 'inline-flex';
+  }
+
+  // Update status badge
+  if (el.initStatStatusBadge) {
+    el.initStatStatusBadge.textContent = (folder.status || 'SETUP').toUpperCase();
+    el.initStatStatusBadge.style.color = folder.status === 'active' ? '#4ade80' : '#38bdf8';
+  }
+
+  // Fetch project from DB if ID is a UUID
+  let dbProject = null;
+  if (folder.dbId || (folder.id && !folder.id.startsWith('mock-') && folder.id.includes('-'))) {
+    try {
+      const projId = folder.dbId || folder.id;
+      const res = await fetch(`/api/projects/${projId}`, { credentials: 'include' });
+      if (res.ok) {
+        const data = await res.json();
+        dbProject = data.project;
+      }
+    } catch (e) {
+      // Offline or error
+    }
+  }
+
+  // Load existing subfolders if any
+  if (dbProject && Array.isArray(dbProject.subfolders) && dbProject.subfolders.length > 0) {
+    state.initSubfolders = dbProject.subfolders.map((s) => ({ id: s.id, title: s.title }));
+  } else if (!state.initSubfolders || state.initSubfolders.length === 0) {
+    // Default starter subfolders if none exist
+    state.initSubfolders = [];
+  }
+  renderInitSubfolders();
+
+  // Load existing requirements if any
+  if (dbProject && Array.isArray(dbProject.requirements) && dbProject.requirements.length > 0) {
+    const firstReq = dbProject.requirements[0];
+    if (el.initBriefText) el.initBriefText.value = firstReq.brief_text || '';
+    if (el.initContractTerms) el.initContractTerms.value = firstReq.contract_terms || '';
+    if (Array.isArray(firstReq.resources) && firstReq.resources.length > 0) {
+      state.initResources = firstReq.resources.map((r) => ({
+        id: r.id,
+        name: r.item_name,
+        type: r.expected_type,
+      }));
+    }
+  } else {
+    // Fresh default template
+    if (state.initResources.length === 0) {
+      state.initResources = [
+        { id: 'req-1', name: 'Brand Logo Vector', type: 'file_image' },
+        { id: 'req-2', name: 'Raw Footage & B-Roll', type: 'file_video' },
+        { id: 'req-3', name: 'Background Music & VO', type: 'file_audio' },
+      ];
+    }
+  }
+  renderInitResources();
+
+  // Determine initial active tab
+  if (folder.status === 'setup' || !folder.projectCount || folder.projectCount === 0) {
+    switchProjectTab('init');
+  } else {
+    switchProjectTab('deliverables');
+    await loadSubfolderFiles(folder.id);
+  }
+}
+
+/**
+ * Submits the Project Initialization Setup to backend POST /api/projects/:id/requirements
+ */
+async function submitProjectSetup() {
+  if (!state.activeSubfolder) {
+    showToast('No active project found.', 'error');
+    return;
+  }
+
+  const projectId = state.activeSubfolder.dbId || state.activeSubfolder.id;
+  const briefText = el.initBriefText?.value?.trim() || '';
+  const contractTerms = el.initContractTerms?.value?.trim() || '';
+  const subfolderScope = el.initRequirementScope?.value || null;
+
+  // Filter valid resources
+  const validResources = state.initResources
+    .filter((r) => r.name && r.name.trim().length > 0)
+    .map((r) => ({
+      item_name: r.name.trim(),
+      expected_type: r.type || 'file_any',
+    }));
+
+  if (!briefText && validResources.length === 0) {
+    showToast('Please enter a brief or at least one resource requirement.', 'error');
+    return;
+  }
+
+  const btn = el.btnSubmitSetup;
+  const originalHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Scaffolding Drive Folders...</span>';
+  }
+
+  try {
+    // 1. First scaffold any subfolders that haven't been created in DB/Drive yet
+    for (const sub of state.initSubfolders) {
+      if (!sub.id) {
+        try {
+          const subRes = await fetch(`/api/projects/${projectId}/subfolders`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ title: sub.title }),
+          });
+          if (subRes.ok) {
+            const subData = await subRes.json();
+            sub.id = subData.subfolder.id;
+          }
+        } catch (subErr) {
+          console.warn('[Subfolder Scaffolding Notice]', subErr);
+        }
+      }
+    }
+
+    // 2. Submit requirements & generate Drive Resource Pack folders
+    const reqRes = await fetch(`/api/projects/${projectId}/requirements`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({
+        brief_text: briefText,
+        contract_terms: contractTerms,
+        subfolder_id: subfolderScope,
+        resources: validResources,
+      }),
+    });
+
+    if (!reqRes.ok) {
+      const errData = await reqRes.json().catch(() => ({}));
+      throw new Error(errData.message || `HTTP ${reqRes.status}`);
+    }
+
+    // 3. Update project status in state
+    state.activeSubfolder.status = 'active';
+    if (el.initStatStatusBadge) {
+      el.initStatStatusBadge.textContent = 'ACTIVE';
+      el.initStatStatusBadge.style.color = '#4ade80';
+    }
+
+    showToast('Project initialized! Google Drive Resource Pack folders generated.', 'success');
+
+    // 4. Switch to deliverables tab
+    switchProjectTab('deliverables');
+
+    // 5. Load project files
+    await loadSubfolderFiles(state.activeSubfolder.id);
+  } catch (err) {
+    console.error('[Submit Setup Error]', err);
+    showToast(`Failed to initialize project: ${err.message}`, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = originalHtml;
+    }
+  }
+}
+
+/**
  * Opens a subfolder as the whole main section with Windows File Explorer style breadcrumbs
  * @param {Object} folder - The folder to open (Client or Project)
  * @param {Object} [parentClientFolder=null] - The parent Client folder if opening a project inside a client
@@ -2373,11 +2757,13 @@ async function openSubfolderView(folder, parentClientFolder = null, pushHistory 
     // Show "+ New Project" action button in address bar
     if (el.btnFolderNewProject) el.btnFolderNewProject.style.display = 'inline-flex';
 
+    // Hide Initialization and Deliverables tabs
+    if (el.projectViewModeTabs) el.projectViewModeTabs.style.display = 'none';
+    if (el.projectInitializationSection) el.projectInitializationSection.style.display = 'none';
+    if (el.projectDeliverablesSection) el.projectDeliverablesSection.style.display = 'none';
+
     // Show Client Projects Section
     if (el.clientProjectsSection) el.clientProjectsSection.style.display = 'flex';
-
-    // Hide Deliverables Section (Deliverables are dropped inside projects)
-    if (el.projectDeliverablesSection) el.projectDeliverablesSection.style.display = 'none';
 
     // Render projects inside this client
     await renderClientProjects(folder);
@@ -2448,11 +2834,8 @@ async function openSubfolderView(folder, parentClientFolder = null, pushHistory 
     // Hide Client Projects Section
     if (el.clientProjectsSection) el.clientProjectsSection.style.display = 'none';
 
-    // Show Deliverables Section
-    if (el.projectDeliverablesSection) el.projectDeliverablesSection.style.display = 'flex';
-
-    // Load deliverables inside this project
-    await loadSubfolderFiles(folder.id);
+    // Initialize Project Initialization / Deliverables tabs
+    await loadProjectInitialization(folder);
   }
 
   // Drive action link
@@ -2483,6 +2866,9 @@ const openSubfolderDrawer = openSubfolderView;
 function closeSubfolderView(pushHistory = true) {
   state.activeSubfolder = null;
   state.activeClientFolder = null;
+  if (el.projectViewModeTabs) el.projectViewModeTabs.style.display = 'none';
+  if (el.projectInitializationSection) el.projectInitializationSection.style.display = 'none';
+  if (el.projectDeliverablesSection) el.projectDeliverablesSection.style.display = 'none';
   if (el.projectsFolderView) el.projectsFolderView.style.display = 'none';
   if (el.projectsRootView) el.projectsRootView.style.display = 'flex';
   if (el.dashboardMainView) el.dashboardMainView.style.display = 'none';
@@ -3210,22 +3596,68 @@ function attachProjectsEventListeners() {
         return;
       }
 
-      // 2. Create the project folder inside that client folder
+      // Backend call to POST /api/projects
+      let backendProject = null;
+      try {
+        const createRes = await fetch('/api/projects', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            title: projName,
+            clientId: targetClient.dbId || (targetClient.id && targetClient.id.includes('-') && !targetClient.id.startsWith('client-') ? targetClient.id : undefined),
+            clientName: targetClient.name,
+            description: projDesc,
+            parentFolderId: targetClient.id && !targetClient.id.startsWith('client-') ? targetClient.id : undefined,
+          }),
+        });
+
+        if (createRes.ok) {
+          const createData = await createRes.json();
+          backendProject = createData.project;
+        }
+      } catch (beErr) {
+        console.warn('[Backend Project Creation Notice]', beErr);
+      }
+
+      // 2. Create the project folder object
       let createdProject;
-      if (state.accessToken && targetClient.id && !targetClient.id.startsWith('mock-')) {
-        createdProject = await createDriveSubfolder(state.accessToken, targetClient.id, projName, 'creative', projDesc);
+      if (backendProject) {
+        createdProject = {
+          id: backendProject.drive_root_id || backendProject.id,
+          dbId: backendProject.id,
+          name: backendProject.title || projName,
+          roleType: 'creative',
+          description: projDesc,
+          projectCount: 0,
+          status: backendProject.status || 'setup',
+          drive_root_id: backendProject.drive_root_id,
+          drive_resource_pack_id: backendProject.drive_resource_pack_id,
+          clientId: targetClient.id,
+          clientName: targetClient.name || 'Client',
+        };
+      } else if (state.accessToken && targetClient.id && !targetClient.id.startsWith('mock-') && !targetClient.id.startsWith('client-')) {
+        const driveSub = await createDriveSubfolder(state.accessToken, targetClient.id, projName, 'creative', projDesc);
+        createdProject = {
+          ...driveSub,
+          roleType: 'creative',
+          status: 'setup',
+          clientId: targetClient.id,
+          clientName: targetClient.name || 'Client',
+          projectCount: 0,
+        };
       } else {
         createdProject = {
           id: `proj-${Date.now()}`,
           name: projName,
           roleType: 'creative',
           description: projDesc,
+          status: 'setup',
           projectCount: 0,
+          clientId: targetClient.id,
+          clientName: targetClient.name || 'Client',
         };
       }
-      createdProject.roleType = 'creative';
-      createdProject.clientId = targetClient.id;
-      createdProject.clientName = targetClient.name || 'Client';
 
       // 3. Update client projects map
       const clientProjs = state.clientProjectsMap.get(targetClient.id) || [];
@@ -3246,7 +3678,11 @@ function attachProjectsEventListeners() {
       if (el.newProjectForm) el.newProjectForm.reset();
       if (el.projectNewClientInputGroup) el.projectNewClientInputGroup.style.display = 'none';
 
-      showToast(`Created Project "${projName}" inside Client "${targetClient.name || 'Client'}"`, 'success');
+      showToast(`Created Project "${projName}". Entering Initialization Setup...`, 'success');
+
+      // Directly open newly created project into Initialization Dashboard!
+      state.activeClientFolder = targetClient;
+      await openSubfolderView(createdProject, targetClient);
     } catch (err) {
       showToast(`Failed to create project folder: ${err.message}`, 'error');
     } finally {
@@ -3408,6 +3844,51 @@ function attachProjectsEventListeners() {
   deliverablesSection?.addEventListener('dragover', onDragOver);
   deliverablesSection?.addEventListener('dragleave', onDragLeave);
   deliverablesSection?.addEventListener('drop', onDrop);
+
+  // Module 2: Project Initialization Tab Switching & Scaffolding Controls
+  el.tabProjectInit?.addEventListener('click', () => switchProjectTab('init'));
+  el.tabProjectDeliverables?.addEventListener('click', async () => {
+    switchProjectTab('deliverables');
+    if (state.activeSubfolder) {
+      await loadSubfolderFiles(state.activeSubfolder.id);
+    }
+  });
+
+  el.btnAddSubfolder?.addEventListener('click', () => {
+    addInitSubfolder(el.initSubfolderInput?.value);
+    if (el.initSubfolderInput) el.initSubfolderInput.value = '';
+  });
+
+  el.initSubfolderInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      addInitSubfolder(el.initSubfolderInput.value);
+      el.initSubfolderInput.value = '';
+    }
+  });
+
+  el.btnAddResourceRow?.addEventListener('click', () => addInitResource('', 'file_any'));
+  el.btnQuickLogo?.addEventListener('click', () => addInitResource('Brand Logo Vector', 'file_image'));
+  el.btnQuickFootage?.addEventListener('click', () => addInitResource('B-Roll & Raw Footage', 'file_video'));
+  el.btnQuickAudio?.addEventListener('click', () => addInitResource('Voiceover & SFX Stems', 'file_audio'));
+  el.btnQuickLink?.addEventListener('click', () => addInitResource('Creative Reference Link', 'link'));
+
+  el.btnPreset12Reels?.addEventListener('click', () => {
+    for (let i = 1; i <= 12; i++) addInitSubfolder(`Reel ${i}`);
+  });
+
+  el.btnPreset5Clips?.addEventListener('click', () => {
+    for (let i = 1; i <= 5; i++) addInitSubfolder(`Podcast Clip ${i}`);
+  });
+
+  el.btnPreset3Cuts?.addEventListener('click', () => {
+    addInitSubfolder('Director Cut (16:9)');
+    addInitSubfolder('Social Cut (9:16)');
+    addInitSubfolder('Trailer Cut (30s)');
+  });
+
+  el.btnSubmitSetup?.addEventListener('click', submitProjectSetup);
+  el.btnInitCancel?.addEventListener('click', () => switchProjectTab('deliverables'));
 }
 
 // Start application when DOM is ready
