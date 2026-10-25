@@ -6,10 +6,10 @@
   <meta name="description" content="Smart Drive File Manager (v3) - High performance, client-to-Drive zero-server file portal strictly for personal Google accounts with AES-256-GCM envelope encryption.">
   <title>Smart Drive File Manager - Zero-Server Resilient Google Drive Portal</title>
 
-  <!-- Typography: Google Fonts (Outfit & Inter) -->
+  <!-- Typography: Avenir (Native) & Montserrat Fallback -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=Nunito:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 
   <!-- Icons: Font Awesome -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA==" crossorigin="anonymous" referrerpolicy="no-referrer" />
@@ -39,6 +39,7 @@
       <div class="user-badge" id="user-badge" style="display: none;">
         <img src="" alt="Avatar" class="user-avatar" id="nav-avatar">
         <span class="user-name" id="nav-username">User</span>
+        <span class="role-badge" id="nav-role-badge" style="display: none;">Role</span>
       </div>
 
       <button class="btn btn-secondary" id="logout-btn" style="display: none;">
@@ -100,94 +101,504 @@
       </div>
     </section>
 
-    <!-- 2. Dashboard View (Active Session) -->
-    <section class="dashboard-view" id="dashboard-view" style="display: none;">
-
-      <!-- Header & Workspace Info -->
-      <div class="dashboard-header-row">
-        <div>
-          <h2 class="dashboard-headline" id="welcome-message">Workspace Dashboard</h2>
-          <p class="dashboard-subtext">Manage uploads directly to your dedicated personal Google Drive folder.</p>
+    <!-- 2. Role Selection Onboarding View (Condition A: role === null) -->
+    <section class="onboarding-view" id="onboarding-view" style="display: none;">
+      <div class="onboarding-hero">
+        <div class="onboarding-tag">
+          <i class="fa-solid fa-sparkles"></i> Welcome to CIT Post Production Portal
         </div>
+        <h2 class="onboarding-title">Select Your Portal Role</h2>
+        <p class="onboarding-subtitle">
+          To configure your workspace routing and tools, please select whether you are reviewing deliverables as a Client or executing post-production workflows as a Creative.
+        </p>
+      </div>
 
-        <div class="folder-badge-chip" id="folder-chip">
-          <i class="fa-solid fa-folder"></i>
-          <span>Folder: <strong id="folder-id-display">Connecting...</strong></span>
+      <!-- Optional Studio / Company Name Field -->
+      <div class="onboarding-extra">
+        <div class="onboarding-input-group">
+          <label class="onboarding-label" for="onboarding-company-input">
+            <i class="fa-solid fa-building"></i> Company or Studio Name (Optional)
+          </label>
+          <input type="text" id="onboarding-company-input" class="onboarding-input" placeholder="e.g. A24 Films, Warner Post, Paramount Studios">
         </div>
       </div>
 
-      <!-- Storage Quota Pre-Flight Card -->
-      <div class="quota-card">
-        <div class="quota-header">
-          <span class="quota-title">
-            <i class="fa-solid fa-chart-pie"></i> Personal Google Drive Storage
-          </span>
-          <span class="quota-stats" id="quota-stats-text">Checking quota...</span>
-        </div>
-        <div class="quota-bar-wrapper">
-          <div class="quota-bar-fill" id="quota-bar-fill"></div>
-        </div>
-      </div>
-
-      <!-- Resilient Drag & Drop Zone -->
-      <div class="dropzone-card" id="drop-zone">
-        <i class="fa-solid fa-cloud-arrow-up dropzone-icon"></i>
-        <h3 class="dropzone-title">Drag & Drop Files Here</h3>
-        <p class="dropzone-desc">Or click anywhere to browse from your computer</p>
-        <button class="btn btn-primary" type="button" id="browse-btn">
-          <i class="fa-solid fa-folder-open"></i> Browse Files
-        </button>
-        <input type="file" id="file-input" multiple style="display: none;">
-        <div class="dropzone-meta" style="margin-top: 1rem;">
-          Supported: Any file size (5 MB chunked stream) • 0-byte empty files handled natively • Direct pipe
-        </div>
-      </div>
-
-      <!-- Live Upload Queue -->
-      <div class="upload-queue-section" id="upload-queue-section" style="display: none;">
-        <div class="section-heading">
-          <span>Active Transfers</span>
-          <span id="queue-count-badge" class="brand-badge">0 Active</span>
-        </div>
-        <div id="upload-queue-list"></div>
-      </div>
-
-      <!-- Workspace Files Explorer -->
-      <div class="files-explorer-card">
-        <div class="section-heading">
-          <span>
-            <i class="fa-solid fa-folder-open" style="color: var(--accent-cyan); margin-right: 0.5rem;"></i>
-            Files in "Smart File Portal"
-          </span>
-          <button class="btn btn-secondary" id="refresh-files-btn">
-            <i class="fa-solid fa-rotate-right"></i> Refresh
+      <!-- Role Options Grid -->
+      <div class="role-cards-grid">
+        <!-- Option 1: Client Card (Blue Styling) -->
+        <div class="role-card role-card-client" id="role-card-client">
+          <div>
+            <div class="role-card-header">
+              <div class="role-icon-box role-icon-client">
+                <i class="fa-solid fa-briefcase"></i>
+              </div>
+              <span class="role-badge role-badge-client">Client Portal</span>
+            </div>
+            <h3 class="role-card-title">I am a Client</h3>
+            <p class="role-card-desc">
+              Direct access for producers, brand managers, and review teams. Track project timelines, approve media cuts, and provide timecoded creative feedback.
+            </p>
+            <ul class="role-features-list">
+              <li class="role-feature-item">
+                <i class="fa-solid fa-circle-check"></i>
+                <span>Review WIP cuts and dailies securely</span>
+              </li>
+              <li class="role-feature-item">
+                <i class="fa-solid fa-circle-check"></i>
+                <span>Approve project milestones & deliverable handoffs</span>
+              </li>
+              <li class="role-feature-item">
+                <i class="fa-solid fa-circle-check"></i>
+                <span>Collaborate with editors & post-production teams</span>
+              </li>
+            </ul>
+          </div>
+          <button class="btn btn-client" id="btn-select-client" type="button">
+            <i class="fa-solid fa-arrow-right"></i> I am a Client
           </button>
         </div>
 
-        <div class="files-table-wrapper">
-          <table class="files-table" id="files-table">
-            <thead>
-              <tr>
-                <th>File Name</th>
-                <th>File Size</th>
-                <th>Uploaded</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody id="files-table-body">
-              <tr>
-                <td colspan="4">
-                  <div class="empty-state">
-                    <i class="fa-solid fa-spinner fa-spin empty-state-icon"></i>
-                    <p>Loading files from Google Drive...</p>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+        <!-- Option 2: Creative Card (Yellow/Amber Styling) -->
+        <div class="role-card role-card-creative" id="role-card-creative">
+          <div>
+            <div class="role-card-header">
+              <div class="role-icon-box role-icon-creative">
+                <i class="fa-solid fa-wand-magic-sparkles"></i>
+              </div>
+              <span class="role-badge role-badge-creative">Creative Portal</span>
+            </div>
+            <h3 class="role-card-title">I am a Creative</h3>
+            <p class="role-card-desc">
+              Dedicated engine for editors, colorists, sound designers, and VFX artists. Stream high-speed deliverables directly to Google Drive and manage active assignments.
+            </p>
+            <ul class="role-features-list">
+              <li class="role-feature-item">
+                <i class="fa-solid fa-circle-check"></i>
+                <span>Direct client-to-Drive resumable chunked upload engine</span>
+              </li>
+              <li class="role-feature-item">
+                <i class="fa-solid fa-circle-check"></i>
+                <span>Active project assignments & editing scratch disks</span>
+              </li>
+              <li class="role-feature-item">
+                <i class="fa-solid fa-circle-check"></i>
+                <span>Envelope-encrypted credentials & personal workspace</span>
+              </li>
+            </ul>
+          </div>
+          <button class="btn btn-creative" id="btn-select-creative" type="button">
+            <i class="fa-solid fa-arrow-right"></i> I am a Creative
+          </button>
         </div>
       </div>
+    </section>
 
+    <!-- 3. Dashboard View (Unified Homepage matching Homepage.png) -->
+    <section class="homepage-dashboard-section dashboard-view creative-dashboard-view client-dashboard-view" id="dashboard-view" style="display: none;">
+      <div class="homepage-dashboard-wrapper">
+        <!-- Left Column: Sidebar -->
+        <aside class="dashboard-sidebar">
+          <!-- Top Card: Profile & Navigation -->
+          <div class="sidebar-user-nav-card">
+            <div class="sidebar-profile-header">
+              <div class="sidebar-avatar-wrapper">
+                <img id="sidebar-user-avatar" class="sidebar-avatar-img" src="/assets/keshava_avatar.png" alt="Avatar">
+              </div>
+              <div class="sidebar-user-info">
+                <span class="sidebar-welcome-label">Welcome</span>
+                <h2 id="sidebar-first-name" class="sidebar-user-name">Keshava</h2>
+              </div>
+            </div>
+
+            <!-- Navigation Pills -->
+            <nav class="sidebar-nav-list">
+              <button class="sidebar-nav-item active" id="sidebar-nav-dashboard" type="button">
+                <i class="fa-solid fa-table-cells-large"></i>
+                <span>Dashboard</span>
+              </button>
+              <button class="sidebar-nav-item" id="sidebar-nav-projects" type="button">
+                <i class="fa-solid fa-folder"></i>
+                <span>Projects</span>
+              </button>
+              <button class="sidebar-nav-item" id="sidebar-nav-notifications" type="button">
+                <i class="fa-solid fa-bell"></i>
+                <span>Notifications</span>
+              </button>
+            </nav>
+
+            <!-- Bottom Actions -->
+            <div class="sidebar-bottom-actions">
+              <button class="sidebar-action-link" id="sidebar-logout-btn" type="button">
+                <i class="fa-solid fa-arrow-right-from-bracket"></i>
+                <span>Log out</span>
+              </button>
+              <button class="sidebar-action-link" id="sidebar-settings-btn" type="button">
+                <i class="fa-solid fa-gear"></i>
+                <span>Settings</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Bottom Card: Google Drive Stats -->
+          <div class="sidebar-drive-card" id="sidebar-drive-card">
+            <div class="drive-card-header">
+              <svg class="drive-logo-icon" viewBox="0 0 87.3 78">
+                <path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/>
+                <path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44c-.8 1.4-1.2 2.95-1.2 4.5h27.5z" fill="#00ac47"/>
+                <path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.5l5.85 10.15z" fill="#ea4335"/>
+                <path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d"/>
+                <path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/>
+                <path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/>
+              </svg>
+              <span class="drive-card-title">Google Drive Stats</span>
+            </div>
+
+            <div class="drive-usage-text" id="sidebar-drive-usage-text">
+              <strong>38GB</strong> of 5120GB used
+            </div>
+
+            <div class="drive-progress-container">
+              <div class="drive-bar-tooltip" id="drive-bar-tooltip" aria-hidden="true"></div>
+              <div class="drive-progress-track">
+                <div class="drive-progress-other" id="drive-progress-other" style="width: 73%;" data-segment="other"></div>
+                <div class="drive-progress-cit" id="drive-progress-cit" style="width: 25%;" data-segment="cit"></div>
+                <div class="drive-progress-free" id="drive-progress-free" style="width: 27%;" data-segment="free"></div>
+              </div>
+            </div>
+
+            <div class="drive-card-footer">
+              <span class="drive-cit-label">CIT</span>
+              <a href="https://drive.google.com" target="_blank" rel="noopener noreferrer" class="drive-open-link" id="drive-open-link">
+                <span>open drive</span>
+                <i class="fa-solid fa-arrow-up-right-from-square"></i>
+              </a>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Right Column: Dashboard Main Content -->
+        <main class="dashboard-main-content" id="dashboard-main-view">
+          <div class="dashboard-header-row">
+            <h1 class="dashboard-main-title">Dashboard</h1>
+            <div class="folder-badge-chip" id="folder-chip">
+              <i class="fa-solid fa-folder"></i>
+              <span>Workspace: <strong id="folder-id-display">"Smart Drive Manager"</strong></span>
+            </div>
+          </div>
+
+          <!-- 6 Metric Cards Row -->
+          <div class="dashboard-metrics-grid">
+            <div class="metric-kpi-card">
+              <div class="metric-kpi-label">Rating</div>
+              <div class="metric-kpi-value">8.9</div>
+            </div>
+            <div class="metric-kpi-card">
+              <div class="metric-kpi-label">Projects Completed</div>
+              <div class="metric-kpi-value">7</div>
+            </div>
+            <div class="metric-kpi-card">
+              <div class="metric-kpi-label">No. of Clients</div>
+              <div class="metric-kpi-value">2</div>
+            </div>
+            <div class="metric-kpi-card">
+              <div class="metric-kpi-label">No. Ongoing Project</div>
+              <div class="metric-kpi-value"></div>
+            </div>
+            <div class="metric-kpi-card">
+              <div class="metric-kpi-label">No. Waiting Project</div>
+              <div class="metric-kpi-value"></div>
+            </div>
+            <div class="metric-kpi-card">
+              <div class="metric-kpi-label">Turn Around Time</div>
+              <div class="metric-kpi-value"></div>
+            </div>
+          </div>
+
+          <!-- Active Projects Section (Ambient Teal Glow) -->
+          <section class="active-projects-container" id="active-projects-container">
+            <div class="active-projects-header">
+              <h2 class="active-projects-title">Active Projects</h2>
+            </div>
+
+            <!-- Empty State matching user screenshot -->
+            <div class="active-projects-empty" id="active-projects-empty">
+              <h3 class="empty-title-teal">No active projects</h3>
+              <p class="empty-subtitle-teal">your active projects will show up here</p>
+              <button class="btn-add-project" id="btn-add-project" type="button">
+                + Add project
+              </button>
+            </div>
+
+            <!-- Project Workspace & Direct Google Drive Resumable Upload Panel (Slide-down toggle) -->
+            <div class="project-workspace-drawer" id="project-workspace-drawer" style="display: none;">
+              <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 0.85rem;">
+                <h3 style="font-size: 1.15rem; font-weight: 700; color: #ffffff;">
+                  <i class="fa-solid fa-cloud-arrow-up" style="color: #60a5fa; margin-right: 0.5rem;"></i>
+                  Direct-to-Drive Media Transfer & Storage
+                </h3>
+                <button class="btn btn-secondary" id="btn-close-drawer" type="button" style="padding: 0.35rem 0.85rem; font-size: 0.8rem;">
+                  <i class="fa-solid fa-xmark"></i> Close
+                </button>
+              </div>
+
+              <!-- Storage Quota Pre-Flight Card -->
+              <div class="quota-card" style="margin: 0; background: rgba(0, 0, 0, 0.25);">
+                <div class="quota-header">
+                  <span class="quota-title">
+                    <i class="fa-solid fa-chart-pie" style="color: #0daacb;"></i> Personal Google Drive Storage
+                  </span>
+                  <span class="quota-stats" id="quota-stats-text">Checking quota...</span>
+                </div>
+                <div class="quota-bar-wrapper">
+                  <div class="quota-bar-fill" id="quota-bar-fill"></div>
+                </div>
+              </div>
+
+              <!-- Resilient Drag & Drop Zone -->
+              <div class="dropzone-card" id="drop-zone" style="margin: 0;">
+                <i class="fa-solid fa-cloud-arrow-up dropzone-icon" style="color: #0daacb;"></i>
+                <h3 class="dropzone-title">Drag & Drop Deliverables Here</h3>
+                <p class="dropzone-desc">Or click anywhere to stream files directly to Google Drive</p>
+                <button class="btn btn-primary" type="button" id="browse-btn">
+                  <i class="fa-solid fa-folder-open"></i> Browse Files
+                </button>
+                <input type="file" id="file-input" multiple style="display: none;">
+                <div class="dropzone-meta" style="margin-top: 1rem;">
+                  5 MB Chunked Resumable Upload • Direct Pipe • 0-Byte Handled Natively
+                </div>
+              </div>
+
+              <!-- Live Upload Queue -->
+              <div class="upload-queue-section" id="upload-queue-section" style="display: none; margin: 0;">
+                <div class="section-heading">
+                  <span>Active Transfers</span>
+                  <span id="queue-count-badge" class="brand-badge">0 Active</span>
+                </div>
+                <div id="upload-queue-list"></div>
+              </div>
+
+              <!-- Workspace Files Explorer -->
+              <div class="files-explorer-card" style="margin: 0;">
+                <div class="section-heading">
+                  <span>
+                    <i class="fa-solid fa-folder-open" style="color: #0daacb; margin-right: 0.5rem;"></i>
+                    Files in Google Drive Portal
+                  </span>
+                  <button class="btn btn-secondary" id="refresh-files-btn">
+                    <i class="fa-solid fa-rotate-right"></i> Refresh
+                  </button>
+                </div>
+
+                <div class="files-table-wrapper">
+                  <table class="files-table" id="files-table">
+                    <thead>
+                      <tr>
+                        <th>File Name</th>
+                        <th>File Size</th>
+                        <th>Uploaded</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody id="files-table-body">
+                      <tr>
+                        <td colspan="4">
+                          <div class="empty-state">
+                            <i class="fa-solid fa-spinner fa-spin empty-state-icon"></i>
+                            <p>Loading files from Google Drive...</p>
+                          </div>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Recents Section -->
+          <section class="recents-section">
+            <h2 class="recents-title">Recents</h2>
+            <div class="recents-list">
+              <div class="recent-pill-bar">
+                <span class="recent-pill-content"></span>
+              </div>
+              <div class="recent-pill-bar">
+                <span class="recent-pill-content"></span>
+              </div>
+              <div class="recent-pill-bar">
+                <span class="recent-pill-content"></span>
+              </div>
+            </div>
+          </section>
+        </main>
+
+        <!-- Right Column: Projects Main Content (matches Projects.png) -->
+        <main class="dashboard-main-content projects-main-content" id="projects-main-view" style="display: none;">
+          <!-- 1. Root Grid View: Client / Project Mode Toggle + 4x2 Folder Grid + Action Buttons -->
+          <div class="projects-root-view" id="projects-root-view">
+            <!-- Top Controls Toolbar: Mode Toggle (Client / Project) on Left, Actions on Right -->
+            <div class="projects-header-toolbar">
+              <div class="projects-mode-toggle-group">
+                <span class="toggle-group-label"><i class="fa-solid fa-sliders"></i> Group By:</span>
+                <div class="projects-view-toggle">
+                  <button class="toggle-pill active" id="toggle-view-client" type="button" title="View organized by Client folders">
+                    <i class="fa-solid fa-users"></i>
+                    <span>Client</span>
+                  </button>
+                  <button class="toggle-pill" id="toggle-view-project" type="button" title="Flat list of all Projects across all clients">
+                    <i class="fa-solid fa-layer-group"></i>
+                    <span>Project</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Top Action Buttons -->
+              <div class="projects-actions">
+                <button class="btn-project-action" id="btn-new-client" type="button">
+                  <i class="fa-solid fa-briefcase"></i> + New Client
+                </button>
+                <button class="btn-project-action" id="btn-root-new-project" type="button" style="background: rgba(0, 144, 255, 0.2); border: 1px solid #0090ff; color: #ffffff;">
+                  <i class="fa-solid fa-wand-magic-sparkles"></i> + New Project
+                </button>
+              </div>
+            </div>
+
+            <!-- Top Card Container containing the Folder Grid -->
+            <div class="projects-grid-container" id="projects-grid-container">
+              <div class="projects-folder-grid" id="projects-folder-grid">
+                <!-- Dynamically populated folder cards -->
+              </div>
+            </div>
+
+            <!-- Bottom Controls Row: Stats Indicator on Left, Context Action on Right -->
+            <div class="projects-footer-controls">
+              <div class="projects-stats-summary" id="projects-stats-summary">
+                <i class="fa-solid fa-folder-tree" style="color: #60a5fa;"></i>
+                <span id="projects-stats-text">Showing All Clients</span>
+              </div>
+              <div class="projects-footer-actions">
+                <button class="btn-project-action" id="btn-footer-new-project" type="button" style="background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.15); color: #cbd5e1; font-size: 0.8rem; padding: 0.35rem 0.85rem;">
+                  <i class="fa-solid fa-plus"></i> Quick Project
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. Full Section Folder Explorer View (replaces the whole section when a folder is opened) -->
+          <div class="projects-folder-view" id="projects-folder-view" style="display: none;">
+            <!-- Windows File Explorer Style Address / Breadcrumb Bar -->
+            <div class="explorer-address-bar">
+              <div class="explorer-nav-actions">
+                <button class="explorer-nav-btn" id="btn-explorer-back" type="button" title="Back">
+                  <i class="fa-solid fa-arrow-left"></i>
+                </button>
+              </div>
+              <nav class="explorer-breadcrumbs" id="explorer-breadcrumbs" aria-label="Folder Navigation">
+                <button class="breadcrumb-item breadcrumb-link" id="breadcrumb-root-btn" type="button">
+                  <i class="fa-solid fa-folder-tree breadcrumb-icon"></i>
+                  <span>Projects</span>
+                </button>
+                <span class="breadcrumb-separator" id="breadcrumb-sep-1"><i class="fa-solid fa-chevron-right"></i></span>
+                <button class="breadcrumb-item breadcrumb-link" id="breadcrumb-client-btn" type="button" style="display: none;">
+                  <span class="breadcrumb-dot legend-dot-client"></span>
+                  <span id="breadcrumb-client-name">Client Name</span>
+                </button>
+                <span class="breadcrumb-separator" id="breadcrumb-sep-2" style="display: none;"><i class="fa-solid fa-chevron-right"></i></span>
+                <span class="breadcrumb-item active" id="breadcrumb-current-folder">
+                  <span class="breadcrumb-dot" id="breadcrumb-role-dot"></span>
+                  <span id="breadcrumb-folder-name">Folder Name</span>
+                </span>
+              </nav>
+              <div class="explorer-bar-actions">
+                <button class="btn-project-action" id="btn-folder-new-project" type="button" style="background: rgba(0, 144, 255, 0.2); border: 1px solid #0090ff; color: #ffffff; padding: 0.38rem 0.95rem; font-size: 0.8rem; display: none;">
+                  + New Project
+                </button>
+                <a href="#" target="_blank" rel="noopener noreferrer" class="explorer-action-pill" id="subfolder-drive-link">
+                  <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                  <span>Open in Drive</span>
+                </a>
+                <button class="explorer-action-pill" id="subfolder-refresh-btn" type="button">
+                  <i class="fa-solid fa-rotate-right"></i>
+                  <span>Refresh</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Main Folder Contents Container (Full Ambient Glass Teal Container) -->
+            <div class="folder-content-container">
+              <div class="folder-view-header">
+                <div class="folder-view-meta">
+                  <div style="display: flex; align-items: center; gap: 0.65rem;">
+                    <span class="subfolder-role-tag client-tag" id="subfolder-role-tag">Client</span>
+                    <span class="folder-view-path" id="subfolder-path">Smart File Portal / Folder Name</span>
+                  </div>
+                  <h2 class="folder-view-title" id="subfolder-title">Folder Name</h2>
+                  <p class="folder-view-desc" id="subfolder-desc">Client workspace deliverables & creative projects</p>
+                </div>
+              </div>
+
+              <!-- Projects inside this Client Folder (Only shown when viewing a Client folder) -->
+              <div class="client-projects-section" id="client-projects-section" style="display: none;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.85rem;">
+                  <h4 style="font-size: 1.05rem; font-weight: 700; color: #ffffff; margin: 0; display: flex; align-items: center; gap: 0.5rem;">
+                    <i class="fa-solid fa-wand-magic-sparkles" style="color: #0090ff;"></i>
+                    Client Projects
+                  </h4>
+                  <button class="btn-project-action" id="btn-client-inline-new-project" type="button" style="background: rgba(0, 144, 255, 0.2); border: 1px solid #0090ff; color: #ffffff; padding: 0.32rem 0.85rem; font-size: 0.8rem;">
+                    + New Project
+                  </button>
+                </div>
+                <div class="client-projects-grid" id="client-projects-grid">
+                  <!-- Dynamically populated project cards -->
+                </div>
+              </div>
+
+              <!-- Deliverables Area (Only displayed when viewing a Project folder) -->
+              <div class="project-deliverables-section" id="project-deliverables-section" style="display: none;">
+                <!-- Hidden inputs for right-click and toolbar uploads -->
+                <input type="file" id="subfolder-file-input" multiple style="display: none;">
+                <input type="file" id="subfolder-video-input" accept="video/*" multiple style="display: none;">
+                <input type="file" id="subfolder-folder-input" webkitdirectory directory multiple style="display: none;">
+
+                <!-- Invisible Workspace Drag & Drop Overlay (flashes only during active dragover) -->
+                <div class="workspace-drag-overlay" id="workspace-drag-overlay" style="display: none;">
+                  <div class="drag-overlay-card">
+                    <i class="fa-solid fa-cloud-arrow-up"></i>
+                    <h3>Drop media files here</h3>
+                    <p>Direct resumable 5MB chunked stream to Google Drive</p>
+                  </div>
+                </div>
+
+                <!-- Asset Thumbnail Cards Grid (matching user screenshot) -->
+                <div class="assets-cards-grid" id="assets-cards-grid">
+                  <!-- Populated dynamically with video/image thumbnail cards -->
+                </div>
+
+                <!-- Empty state if no assets -->
+                <div class="assets-empty-state" id="assets-empty-state" style="display: none;">
+                  <i class="fa-solid fa-photo-film empty-icon"></i>
+                  <h3>No assets in this project</h3>
+                  <p>Right-click anywhere to upload assets or drop media directly on screen</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+
+      <!-- Hidden compatibility tags -->
+      <div style="display: none;">
+        <div id="creative-dashboard-view"></div>
+        <div id="client-dashboard-view"></div>
+        <h2 id="creative-welcome-message"></h2>
+        <span id="creative-company-badge"></span>
+        <h2 id="client-welcome-message"></h2>
+        <span id="client-company-badge"></span>
+        <button id="client-add-project-btn"></button>
+        <button id="client-refresh-btn"></button>
+        <span id="sidebar-client-name"></span>
+        <img id="sidebar-client-avatar" src="" alt="">
+      </div>
     </section>
 
   </main>
@@ -236,11 +647,11 @@
       <div style="display: flex; flex-direction: column; gap: 0.85rem; margin-bottom: 1.5rem;">
         <div>
           <label style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.35rem;">Google Client ID <span style="color: var(--color-danger);">*</span></label>
-          <input type="text" id="setup-client-id" placeholder="123456789-abcdef.apps.googleusercontent.com" style="width: 100%; padding: 0.65rem 0.85rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); color: white; font-family: var(--font-mono); font-size: 0.8rem;">
+          <input type="text" id="setup-client-id" class="onboarding-input" placeholder="123456789-abcdef.apps.googleusercontent.com" style="width: 100%; font-family: var(--font-mono); font-size: 0.8rem;">
         </div>
         <div>
-          <label style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.35rem;">Google Client Secret (Optional if in .env)</label>
-          <input type="password" id="setup-client-secret" placeholder="GOCSPX-..." style="width: 100%; padding: 0.65rem 0.85rem; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); color: white; font-family: var(--font-mono); font-size: 0.8rem;">
+          <label style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.35rem; color: #ffffff;">Google Client Secret (Optional if in .env)</label>
+          <input type="password" id="setup-client-secret" class="onboarding-input" placeholder="GOCSPX-..." style="width: 100%; font-family: var(--font-mono); font-size: 0.8rem;">
         </div>
       </div>
 
@@ -251,6 +662,167 @@
         </button>
       </div>
     </div>
+  </div>
+
+  <!-- New Client Modal -->
+  <div class="modal-overlay" id="new-client-modal">
+    <div class="modal-card" style="max-width: 480px; text-align: left;">
+      <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1.25rem;">
+        <div style="width: 42px; height: 42px; border-radius: 10px; background: rgba(216, 255, 0, 0.15); display: flex; align-items: center; justify-content: center; font-size: 1.3rem; color: #d8ff00; border: 1px solid rgba(216, 255, 0, 0.3);">
+          <i class="fa-solid fa-briefcase"></i>
+        </div>
+        <div>
+          <h3 class="modal-title" style="margin: 0; font-size: 1.3rem;">New Client Subfolder</h3>
+          <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0;">Create a dedicated client subfolder in Google Drive</p>
+        </div>
+      </div>
+      <form id="new-client-form">
+        <div style="margin-bottom: 1.2rem;">
+          <label style="display: block; font-size: 0.82rem; font-weight: 600; margin-bottom: 0.4rem; color: #ffffff;">Client Name <span style="color: var(--color-danger);">*</span></label>
+          <input type="text" id="client-name-input" class="onboarding-input" placeholder="e.g. Warner Studios, A24, Nike Post" required style="width: 100%;">
+        </div>
+        <div style="margin-bottom: 1.5rem;">
+          <label style="display: block; font-size: 0.82rem; font-weight: 600; margin-bottom: 0.4rem; color: #ffffff;">Description (Optional)</label>
+          <input type="text" id="client-desc-input" class="onboarding-input" placeholder="e.g. Feature film cuts and dailies" style="width: 100%;">
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 0.75rem;">
+          <button class="btn btn-secondary" type="button" id="cancel-client-btn">Cancel</button>
+          <button class="btn btn-primary" type="submit" id="save-client-btn">
+            <i class="fa-solid fa-folder-plus"></i> Create Client Folder
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- New Project Modal -->
+  <div class="modal-overlay" id="new-project-modal">
+    <div class="modal-card" style="max-width: 490px; text-align: left;">
+      <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1.25rem;">
+        <div style="width: 42px; height: 42px; border-radius: 10px; background: rgba(93, 101, 246, 0.15); display: flex; align-items: center; justify-content: center; font-size: 1.3rem; color: #818cf8; border: 1px solid rgba(93, 101, 246, 0.3);">
+          <i class="fa-solid fa-wand-magic-sparkles"></i>
+        </div>
+        <div>
+          <h3 class="modal-title" style="margin: 0; font-size: 1.3rem;">New Project Subfolder</h3>
+          <p id="new-project-modal-desc" style="font-size: 0.85rem; color: var(--text-muted); margin: 0.2rem 0 0 0;">Create a project stored in its client folder</p>
+        </div>
+      </div>
+      <form id="new-project-form">
+        <!-- Client Selection Group -->
+        <div style="margin-bottom: 1.15rem;" id="project-client-select-group">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
+            <label style="font-size: 0.82rem; font-weight: 600; color: #ffffff;">
+              Client <span style="color: var(--color-danger);">*</span>
+            </label>
+            <span id="project-client-context-hint" style="font-size: 0.75rem; color: #60a5fa;"></span>
+          </div>
+          <select id="project-client-select" class="onboarding-input" style="width: 100%; background: #0f172a; color: #ffffff; cursor: pointer;">
+            <!-- Populated dynamically with existing clients + "+ Create New Client..." -->
+          </select>
+        </div>
+
+        <!-- Inline New Client Input (shown when "+ Create New Client..." is selected) -->
+        <div style="margin-bottom: 1.15rem; display: none;" id="project-new-client-input-group">
+          <label style="display: block; font-size: 0.82rem; font-weight: 600; margin-bottom: 0.4rem; color: #38bdf8;">
+            <i class="fa-solid fa-folder-plus"></i> New Client Name <span style="color: var(--color-danger);">*</span>
+          </label>
+          <input type="text" id="project-new-client-name-input" class="onboarding-input" placeholder="e.g. Paramount, Sony Pictures, A24" style="width: 100%;">
+        </div>
+
+        <div style="margin-bottom: 1.15rem;">
+          <label style="display: block; font-size: 0.82rem; font-weight: 600; margin-bottom: 0.4rem; color: #ffffff;">Project Name <span style="color: var(--color-danger);">*</span></label>
+          <input type="text" id="project-name-input" class="onboarding-input" placeholder="e.g. Director Cut V1, Color Grade Pass, VFX Stems" required style="width: 100%;">
+        </div>
+        <div style="margin-bottom: 1.4rem;">
+          <label style="display: block; font-size: 0.82rem; font-weight: 600; margin-bottom: 0.4rem; color: #ffffff;">Description (Optional)</label>
+          <input type="text" id="project-desc-input" class="onboarding-input" placeholder="e.g. ProRes 4444 deliverables and proxy cuts" style="width: 100%;">
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 0.75rem;">
+          <button class="btn btn-secondary" type="button" id="cancel-project-btn">Cancel</button>
+          <button class="btn btn-primary" type="submit" id="save-project-btn">
+            <i class="fa-solid fa-folder-plus"></i> Create Project
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Delete Confirmation Modal (Warning & Drive Trash Note) -->
+  <div class="modal-overlay" id="delete-confirm-modal">
+    <div class="modal-card delete-modal-card" style="max-width: 470px; text-align: left;">
+      <div style="display: flex; align-items: center; gap: 0.85rem; margin-bottom: 1.25rem;">
+        <div class="delete-modal-icon-badge">
+          <i class="fa-solid fa-trash-can"></i>
+        </div>
+        <div>
+          <h3 class="modal-title" id="delete-modal-title" style="margin: 0; font-size: 1.25rem; color: #ffffff;">Move to Drive Trash?</h3>
+          <p class="modal-subtitle" id="delete-modal-subtitle" style="font-size: 0.82rem; color: var(--text-muted); margin: 0.2rem 0 0 0;">Confirm item removal</p>
+        </div>
+      </div>
+      <div style="margin-bottom: 1.4rem;">
+        <p id="delete-modal-message" style="font-size: 0.92rem; color: #e2e8f0; line-height: 1.5; margin: 0 0 1rem 0;">
+          Are you sure you want to delete this item?
+        </p>
+        <div class="delete-modal-warning-box">
+          <i class="fa-solid fa-triangle-exclamation" style="color: #f59e0b; font-size: 1.15rem; flex-shrink: 0; margin-top: 2px;"></i>
+          <span style="font-size: 0.82rem; color: #cbd5e1; line-height: 1.45;">
+            <strong>Warning:</strong> Deleted items will be moved to your <strong>Google Drive Trash</strong>. You can view or restore them from Google Drive if needed.
+          </span>
+        </div>
+      </div>
+      <div style="display: flex; justify-content: flex-end; gap: 0.75rem;">
+        <button class="btn btn-secondary" type="button" id="cancel-delete-btn">Cancel</button>
+        <button class="btn btn-danger" type="button" id="confirm-delete-btn">
+          <i class="fa-solid fa-trash-can"></i> Move to Trash
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Multi-Select Floating Action Bar -->
+  <div class="multiselect-floating-bar" id="multiselect-bar" style="display: none;">
+    <div class="multiselect-info">
+      <span class="multiselect-count-badge" id="multiselect-count">0</span>
+      <span class="multiselect-label">items selected</span>
+    </div>
+    <div class="multiselect-actions">
+      <button class="btn-multiselect-action btn-select-all" id="btn-multiselect-all" type="button" title="Select all items in view">
+        <i class="fa-solid fa-check-double"></i> Select All
+      </button>
+      <button class="btn-multiselect-action btn-deselect-all" id="btn-multiselect-clear" type="button" title="Clear selection">
+        <i class="fa-solid fa-xmark"></i> Deselect
+      </button>
+      <button class="btn-multiselect-action btn-delete-selected" id="btn-multiselect-delete" type="button" title="Delete all selected items">
+        <i class="fa-solid fa-trash-can"></i> Delete Selected
+      </button>
+    </div>
+  </div>
+
+  <!-- Sleek Custom Context Menu (Right Click) - Exactly matching Image 2 -->
+  <div class="custom-context-menu" id="folder-context-menu" style="display: none;">
+    <button class="ctx-menu-item" id="ctx-btn-upload-asset" type="button">
+      <svg class="ctx-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"></circle>
+        <polyline points="16 12 12 8 8 12"></polyline>
+        <line x1="12" y1="16" x2="12" y2="8"></line>
+      </svg>
+      <span>Upload Asset</span>
+    </button>
+    <button class="ctx-menu-item" id="ctx-btn-upload-folder" type="button">
+      <svg class="ctx-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"></circle>
+        <polyline points="16 12 12 8 8 12"></polyline>
+        <line x1="12" y1="16" x2="12" y2="8"></line>
+      </svg>
+      <span>Upload Folder</span>
+    </button>
+    <div class="ctx-menu-divider"></div>
+    <button class="ctx-menu-item" id="ctx-btn-new-folder" type="button">
+      <svg class="ctx-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+      </svg>
+      <span>New Folder</span>
+    </button>
   </div>
 
   <!-- Toast Notification Container -->

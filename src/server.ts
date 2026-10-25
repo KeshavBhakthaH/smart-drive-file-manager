@@ -190,10 +190,13 @@ app.post('/api/auth/google', async (req: Request, res: Response, next: NextFunct
       ok: true,
       user: {
         uid: user.uid,
+        id: user.id || user.uid,
         email: user.email,
         displayName: user.display_name,
         avatarUrl: user.avatar_url,
         driveFolderId: user.drive_folder_id,
+        role: user.role ?? null,
+        companyName: user.company_name ?? null,
       },
     });
   } catch (err: any) {
@@ -229,6 +232,59 @@ app.post('/api/auth/google', async (req: Request, res: Response, next: NextFunct
     });
   }
 });
+
+/**
+ * POST /api/auth/dev-login (Development only)
+ * Facilitates automated browser verification and local pair-programming testing
+ */
+if (!config.isProduction) {
+  app.post('/api/auth/dev-login', async (req: Request, res: Response): Promise<void> => {
+    try {
+      const email = req.body.email || 'first.name@gmail.com';
+      const name = req.body.name || 'First Name';
+      const role = req.body.role || 'creative';
+      const sub = `dev-${Date.now()}`;
+
+      const user = await db.upsertUser({
+        google_sub_id: sub,
+        email,
+        display_name: name,
+        avatar_url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&auto=format&fit=crop&q=80',
+      });
+
+      if (role) {
+        await db.updateUserRole(user.uid, role, 'CIT Creative');
+      }
+
+      const maxAge = 30 * 24 * 60 * 60 * 1000;
+      res.cookie(
+        'sid',
+        { uid: user.uid },
+        {
+          httpOnly: true,
+          secure: false,
+          sameSite: 'lax',
+          signed: true,
+          maxAge,
+        }
+      );
+
+      res.status(200).json({
+        ok: true,
+        user: {
+          uid: user.uid,
+          id: user.uid,
+          email: user.email,
+          displayName: user.display_name,
+          avatarUrl: user.avatar_url,
+          role: role || user.role,
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: 'dev_login_failed', message: err.message });
+    }
+  });
+}
 
 /**
  * POST /api/auth/token
@@ -284,6 +340,81 @@ app.post('/api/auth/token', requireAuth, async (req: Request, res: Response): Pr
       error: 'token_refresh_failed',
       message: err.message || 'Failed to mint fresh access token from Google.',
     });
+  }
+});
+
+/**
+ * GET /api/drive/thumbnail/:fileId
+ *
+ * Proxies the authentic Google Drive thumbnail for a file using the user's authenticated token.
+ * Prevents 403 Forbidden errors from Google CDN and bypasses 3rd-party cookie blocking.
+ */
+app.get('/api/drive/thumbnail/:fileId', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  const uid = req.userUid!;
+  const rawFileId = req.params.fileId;
+  const fileId = Array.isArray(rawFileId) ? rawFileId[0] : rawFileId;
+
+  if (!fileId || fileId.startsWith('mock-') || fileId.startsWith('local-')) {
+    res.status(404).end();
+    return;
+  }
+
+  try {
+    const user = await db.getUser(uid);
+    if (!user || !user.encrypted_refresh_token) {
+      res.status(401).end();
+      return;
+    }
+
+    const { accessToken } = await mintFreshAccessToken(user.encrypted_refresh_token, user.uid);
+
+    // Fetch file metadata from Google Drive API
+    const metaRes = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=id,name,mimeType,thumbnailLink,hasThumbnail`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }
+    );
+
+    if (!metaRes.ok) {
+      res.status(metaRes.status).end();
+      return;
+    }
+
+    const meta = (await metaRes.json()) as { thumbnailLink?: string; mimeType?: string };
+    let thumbUrl = meta.thumbnailLink;
+
+    if (!thumbUrl) {
+      // If no thumbnailLink yet, try Google Drive web thumbnail
+      thumbUrl = `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w800`;
+    } else {
+      // Request high resolution
+      thumbUrl = thumbUrl.replace(/=[sw]\d+(-h\d+)?(-c)?$/, '=s800');
+    }
+
+    // Fetch image from Google CDN with Authorization
+    let imgRes = await fetch(thumbUrl, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+
+    if (!imgRes.ok) {
+      // Fallback: Fetch without Authorization header
+      imgRes = await fetch(thumbUrl);
+    }
+
+    if (!imgRes.ok) {
+      res.status(imgRes.status).end();
+      return;
+    }
+
+    const contentType = imgRes.headers.get('content-type') || 'image/jpeg';
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    const arrayBuffer = await imgRes.arrayBuffer();
+    res.send(Buffer.from(arrayBuffer));
+  } catch (err: any) {
+    console.warn(`[Drive Thumbnail Proxy Error] ${fileId}:`, err.message);
+    res.status(500).end();
   }
 });
 
@@ -391,11 +522,11 @@ app.post('/api/user/folder', requireAuth, async (req: Request, res: Response): P
 });
 
 /**
- * GET /api/me
+ * GET /api/auth/me & GET /api/me
  *
- * Retrieves the currently authenticated user's profile and provisioned folder ID.
+ * Retrieves the currently authenticated user's profile, role, and folder ID.
  */
-app.get('/api/me', requireAuth, async (req: Request, res: Response): Promise<void> => {
+const getMeHandler = async (req: Request, res: Response): Promise<void> => {
   const uid = req.userUid!;
 
   try {
@@ -411,20 +542,99 @@ app.get('/api/me', requireAuth, async (req: Request, res: Response): Promise<voi
 
     res.status(200).json({
       uid: user.uid,
+      id: user.id || user.uid,
       email: user.email,
       displayName: user.display_name,
       avatarUrl: user.avatar_url,
       driveFolderId: user.drive_folder_id,
       drive_folder_id: user.drive_folder_id, // Compatibility alias for Brief v3
+      role: user.role ?? null,
+      companyName: user.company_name ?? null,
+      company_name: user.company_name ?? null,
     });
   } catch (err: any) {
-    console.error('[Get /api/me Error]', err);
+    console.error('[Get /api/auth/me Error]', err);
     res.status(500).json({
       error: 'fetch_user_failed',
       message: err.message,
     });
   }
-});
+};
+
+app.get('/api/auth/me', requireAuth, getMeHandler);
+app.get('/api/me', requireAuth, getMeHandler);
+
+/**
+ * PATCH /api/users/role & PATCH /api/user/role
+ *
+ * Allows a user whose role is currently NULL to set their role to either 'client' or 'creative'.
+ */
+const patchRoleHandler = async (req: Request, res: Response): Promise<void> => {
+  const uid = req.userUid!;
+  const { role } = req.body;
+
+  if (role !== 'client' && role !== 'creative') {
+    res.status(400).json({
+      error: 'invalid_role',
+      message: "Role must be either 'client' or 'creative'.",
+    });
+    return;
+  }
+
+  try {
+    const user = await db.getUser(uid);
+
+    if (!user) {
+      res.status(404).json({
+        error: 'user_not_found',
+        message: 'User account not found.',
+      });
+      return;
+    }
+
+    if (user.role) {
+      res.status(400).json({
+        error: 'role_already_set',
+        message: 'User role has already been assigned.',
+      });
+      return;
+    }
+
+    const companyName = req.body.companyName || req.body.company_name || null;
+    const updated = await db.updateUserRole(uid, role, companyName);
+
+    if (!updated) {
+      res.status(400).json({
+        error: 'role_already_set',
+        message: 'User role has already been assigned.',
+      });
+      return;
+    }
+
+    res.status(200).json({
+      ok: true,
+      user: {
+        uid: updated.uid,
+        id: updated.id || updated.uid,
+        email: updated.email,
+        displayName: updated.display_name,
+        avatarUrl: updated.avatar_url,
+        driveFolderId: updated.drive_folder_id,
+        role: updated.role,
+        companyName: updated.company_name,
+      },
+    });
+  } catch (err: any) {
+    console.error('[PATCH /api/users/role Error]', err);
+    res.status(500).json({
+      error: 'role_update_failed',
+      message: err.message || 'Failed to update user role.',
+    });
+  }
+};
+
+app.patch('/api/users/role', requireAuth, patchRoleHandler);
+app.patch('/api/user/role', requireAuth, patchRoleHandler);
 
 /**
  * PUT /api/me/folder

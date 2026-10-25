@@ -239,6 +239,25 @@ describe('Smart Drive File Manager API Endpoints (Integration)', () => {
       expect(res.body.uid).toBe(mockUid);
       expect(res.body.email).toBe('developer@gmail.com');
       expect(res.body.driveFolderId).toBe('folder-abc-123');
+      expect(res.body.role).toBeNull();
+    });
+
+    it('GET /api/auth/me should return current user details with role and company', async () => {
+      vi.spyOn(db, 'getUser').mockResolvedValue({
+        ...mockUser,
+        role: 'client',
+        company_name: 'Acme Studios',
+      });
+
+      const res = await request(app)
+        .get('/api/auth/me')
+        .set('Cookie', getTestSessionCookie(mockUid));
+
+      expect(res.status).toBe(200);
+      expect(res.body.uid).toBe(mockUid);
+      expect(res.body.email).toBe('developer@gmail.com');
+      expect(res.body.role).toBe('client');
+      expect(res.body.companyName).toBe('Acme Studios');
     });
 
     it('PUT /api/me/folder should perform atomic Compare-And-Set folder assignment', async () => {
@@ -256,6 +275,97 @@ describe('Smart Drive File Manager API Endpoints (Integration)', () => {
       expect(res.body.ok).toBe(true);
       expect(res.body.drive_folder_id).toBe('winner-folder-id');
       expect(res.body.reconciled).toBe(false);
+    });
+  });
+
+  describe('PATCH /api/users/role', () => {
+    it('should reject unauthenticated requests with 401', async () => {
+      const res = await request(app)
+        .patch('/api/users/role')
+        .send({ role: 'client' });
+      expect(res.status).toBe(401);
+    });
+
+    it('should reject invalid role with 400', async () => {
+      const res = await request(app)
+        .patch('/api/users/role')
+        .set('Cookie', getTestSessionCookie(mockUid))
+        .send({ role: 'admin' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('invalid_role');
+    });
+
+    it('should reject role update when user already has a role assigned with 400', async () => {
+      vi.spyOn(db, 'getUser').mockResolvedValue({
+        ...mockUser,
+        role: 'creative',
+      });
+
+      const res = await request(app)
+        .patch('/api/users/role')
+        .set('Cookie', getTestSessionCookie(mockUid))
+        .send({ role: 'client' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('role_already_set');
+    });
+
+    it('should allow user with role NULL to set role to client', async () => {
+      vi.spyOn(db, 'getUser').mockResolvedValue({
+        ...mockUser,
+        role: null,
+      });
+      vi.spyOn(db, 'updateUserRole').mockResolvedValue({
+        ...mockUser,
+        role: 'client',
+        company_name: 'Warner Post',
+      });
+
+      const res = await request(app)
+        .patch('/api/users/role')
+        .set('Cookie', getTestSessionCookie(mockUid))
+        .send({ role: 'client', companyName: 'Warner Post' });
+
+      expect(res.status).toBe(200);
+      expect(res.body.ok).toBe(true);
+      expect(res.body.user.role).toBe('client');
+      expect(res.body.user.companyName).toBe('Warner Post');
+    });
+
+    it('should allow user with role NULL to set role to creative', async () => {
+      vi.spyOn(db, 'getUser').mockResolvedValue({
+        ...mockUser,
+        role: null,
+      });
+      vi.spyOn(db, 'updateUserRole').mockResolvedValue({
+        ...mockUser,
+        role: 'creative',
+        company_name: null,
+      });
+
+      const res = await request(app)
+        .patch('/api/users/role')
+        .set('Cookie', getTestSessionCookie(mockUid))
+        .send({ role: 'creative' });
+
+      expect(res.status).toBe(200);
+      expect(res.body.ok).toBe(true);
+      expect(res.body.user.role).toBe('creative');
+    });
+  });
+
+  describe('GET /api/drive/thumbnail/:fileId', () => {
+    it('should reject unauthenticated requests with 401', async () => {
+      const res = await request(app).get('/api/drive/thumbnail/drive-file-123');
+      expect(res.status).toBe(401);
+    });
+
+    it('should return 404 for mock or local file IDs', async () => {
+      const res = await request(app)
+        .get('/api/drive/thumbnail/mock-file-123')
+        .set('Cookie', getTestSessionCookie(mockUid));
+      expect(res.status).toBe(404);
     });
   });
 });

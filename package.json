@@ -8,7 +8,8 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "test": "vitest run",
-    "verify": "tsx scripts/verify-boot.ts"
+    "verify": "tsx scripts/verify-boot.ts",
+    "migrate": "tsx scripts/migrate.ts"
   },
   "keywords": [],
   "author": "",

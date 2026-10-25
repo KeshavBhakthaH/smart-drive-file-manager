@@ -5,14 +5,22 @@ import fs from 'fs';
 import path from 'path';
 import { config } from '../config.js';
 
+// Disable pg-mem strict AST completeness checking for full Postgres DDL compatibility
+process.env.NOCHECKFULLQUERYUSAGE = 'true';
+
+export type UserRole = 'client' | 'creative' | 'admin';
+
 export interface User {
   uid: string;
+  id?: string;
   google_sub_id: string;
   email: string;
   display_name: string | null;
   avatar_url: string | null;
   encrypted_refresh_token: string | null;
   drive_folder_id: string | null;
+  role: UserRole | null;
+  company_name: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -34,6 +42,7 @@ export interface DatabaseService {
   getUser(uid: string): Promise<User | null>;
   getUserBySub(googleSubId: string): Promise<User | null>;
   upsertUser(input: UpsertUserInput): Promise<User>;
+  updateUserRole(uid: string, role: 'client' | 'creative', companyName?: string | null): Promise<User | null>;
   updateUserFolder(uid: string, folderId: string): Promise<User | null>;
   compareAndSetUserFolder(uid: string, folderId: string): Promise<{ winnerId: string; won: boolean }>;
   clearRefreshToken(uid: string): Promise<void>;
@@ -45,14 +54,19 @@ export interface DatabaseService {
 const FALLBACK_SCHEMA_SQL = `
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
+CREATE TYPE user_role AS ENUM ('client', 'creative', 'admin');
+
 CREATE TABLE IF NOT EXISTS users (
     uid                     UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    id                      UUID UNIQUE DEFAULT gen_random_uuid(),
     google_sub_id           VARCHAR(255) UNIQUE NOT NULL,
     email                   VARCHAR(320) NOT NULL,
     display_name            VARCHAR(255),
     avatar_url              TEXT,
     encrypted_refresh_token TEXT,
     drive_folder_id         VARCHAR(128),
+    role                    user_role DEFAULT NULL,
+    company_name            VARCHAR(150),
     created_at              TIMESTAMPTZ DEFAULT NOW(),
     updated_at              TIMESTAMPTZ DEFAULT NOW()
 );
@@ -70,6 +84,38 @@ CREATE TABLE IF NOT EXISTS sessions (
 
 CREATE INDEX IF NOT EXISTS idx_sessions_lookup ON sessions(session_id, expires_at)
 WHERE revoked_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS projects (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    title VARCHAR(255) NOT NULL,
+    description TEXT,
+    created_by UUID REFERENCES users(id) ON DELETE CASCADE,
+    client_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    drive_folder_id VARCHAR(255),
+    status VARCHAR(50) DEFAULT 'active',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS project_members (
+    project_id UUID REFERENCES projects(id) ON DELETE CASCADE,
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    role_in_project user_role NOT NULL,
+    joined_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    PRIMARY KEY (project_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS project_assets (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id UUID REFERENCES projects(id) ON DELETE CASCADE,
+    uploaded_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    drive_file_id VARCHAR(255) NOT NULL,
+    file_name VARCHAR(255) NOT NULL,
+    mime_type VARCHAR(100),
+    file_size_bytes BIGINT,
+    visibility VARCHAR(50) DEFAULT 'shared',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
 `;
 
 /**
@@ -83,6 +129,7 @@ function createEmbeddedPostgres(): Pool {
     schema.registerFunction({
       name: 'gen_random_uuid',
       returns: DataType.text,
+      impure: true,
       implementation: () => crypto.randomUUID(),
     });
   });
@@ -95,6 +142,79 @@ function createEmbeddedPostgres(): Pool {
 
   const { Pool: MemPool } = memDb.adapters.createPg();
   return new MemPool() as unknown as Pool;
+}
+
+/**
+ * Executes migration files in order
+ */
+async function applyPendingMigrations(pool: Pool) {
+  try {
+    const candidates = [
+      path.resolve(process.cwd(), 'src/db/migrations'),
+      path.resolve(process.cwd(), 'migrations'),
+      typeof __dirname !== 'undefined' ? path.resolve(__dirname, 'migrations') : '',
+    ].filter(Boolean);
+
+    for (const migrationsDir of candidates) {
+      if (fs.existsSync(migrationsDir)) {
+        const files = fs
+          .readdirSync(migrationsDir)
+          .filter((f) => f.endsWith('.sql'))
+          .sort();
+
+        for (const file of files) {
+          const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+          const statements = sql
+            .split(/;\s*$/m)
+            .map((s) => s.trim())
+            .filter((s) => s.length > 0);
+
+          for (const stmt of statements) {
+            try {
+              await pool.query(stmt);
+            } catch (err: any) {
+              if (
+                err.code === '42710' ||
+                err.code === '42P07' ||
+                err.message?.includes('already exists')
+              ) {
+                continue;
+              }
+              console.warn(`[Migration Warning] ${file}: ${err.message}`);
+            }
+          }
+        }
+        break;
+      }
+    }
+  } catch (migErr: any) {
+    console.warn('[Migration Execution Warning]', migErr.message);
+  }
+}
+
+/**
+ * Executes schema statements safely
+ */
+async function executeSchemaStatements(pool: Pool, sql: string) {
+  const statements = sql
+    .split(/;\s*$/m)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+
+  for (const stmt of statements) {
+    try {
+      await pool.query(stmt);
+    } catch (err: any) {
+      if (
+        err.code === '42710' ||
+        err.code === '42P07' ||
+        err.message?.includes('already exists')
+      ) {
+        continue;
+      }
+      throw err;
+    }
+  }
 }
 
 export function createDatabaseService(connectionString?: string): DatabaseService {
@@ -133,7 +253,8 @@ export function createDatabaseService(connectionString?: string): DatabaseServic
           activePool = createEmbeddedPostgres();
           service.pool = activePool;
           service.isEmbedded = true;
-          await activePool.query(FALLBACK_SCHEMA_SQL);
+          await executeSchemaStatements(activePool, FALLBACK_SCHEMA_SQL);
+          await applyPendingMigrations(activePool);
           return await activePool.query<T>(text, params);
         }
         throw err;
@@ -165,7 +286,8 @@ export function createDatabaseService(connectionString?: string): DatabaseServic
         const client = await activePool.connect();
         try {
           await client.query('SELECT 1');
-          await client.query(schemaSql);
+          await executeSchemaStatements(activePool, schemaSql);
+          await applyPendingMigrations(activePool);
           service.isEmbedded = false;
         } finally {
           client.release();
@@ -178,13 +300,14 @@ export function createDatabaseService(connectionString?: string): DatabaseServic
         service.pool = activePool;
         service.isEmbedded = true;
 
-        await activePool.query(schemaSql);
-        console.log('[Database] Embedded schema and pgcrypto initialized successfully.');
+        await executeSchemaStatements(activePool, schemaSql);
+        await applyPendingMigrations(activePool);
+        console.log('[Database] Embedded schema, migrations, and pgcrypto initialized successfully.');
       }
     },
 
     async getUser(uid: string): Promise<User | null> {
-      const res = await activePool.query<User>('SELECT * FROM users WHERE uid = $1', [uid]);
+      const res = await activePool.query<User>('SELECT * FROM users WHERE uid = $1 OR id = $1', [uid]);
       return res.rows[0] || null;
     },
 
@@ -195,43 +318,42 @@ export function createDatabaseService(connectionString?: string): DatabaseServic
 
     async upsertUser(input: UpsertUserInput): Promise<User> {
       const { uid, google_sub_id, email, display_name, avatar_url, encrypted_refresh_token } = input;
+      const effectiveUid = uid || crypto.randomUUID();
 
-      if (uid) {
-        const res = await activePool.query<User>(
-          `INSERT INTO users (uid, google_sub_id, email, display_name, avatar_url, encrypted_refresh_token, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, NOW())
-           ON CONFLICT (google_sub_id) DO UPDATE SET
-             email = EXCLUDED.email,
-             display_name = COALESCE(EXCLUDED.display_name, users.display_name),
-             avatar_url = COALESCE(EXCLUDED.avatar_url, users.avatar_url),
-             encrypted_refresh_token = COALESCE(EXCLUDED.encrypted_refresh_token, users.encrypted_refresh_token),
+      const res = await activePool.query<User>(
+        `INSERT INTO users (uid, id, google_sub_id, email, display_name, avatar_url, encrypted_refresh_token, updated_at)
+         VALUES ($1, $1, $2, $3, $4, $5, $6, NOW())
+         ON CONFLICT (google_sub_id) DO UPDATE SET
+           id = COALESCE(users.id, EXCLUDED.uid),
+           email = EXCLUDED.email,
+           display_name = COALESCE(EXCLUDED.display_name, users.display_name),
+           avatar_url = COALESCE(EXCLUDED.avatar_url, users.avatar_url),
+           encrypted_refresh_token = COALESCE(EXCLUDED.encrypted_refresh_token, users.encrypted_refresh_token),
+           updated_at = NOW()
+         RETURNING *`,
+        [effectiveUid, google_sub_id, email, display_name || null, avatar_url || null, encrypted_refresh_token || null]
+      );
+      return res.rows[0];
+    },
+
+    async updateUserRole(uid: string, role: 'client' | 'creative', companyName?: string | null): Promise<User | null> {
+      const res = await activePool.query<User>(
+        `UPDATE users
+         SET role = $1,
+             company_name = COALESCE($2, company_name),
              updated_at = NOW()
-           RETURNING *`,
-          [uid, google_sub_id, email, display_name || null, avatar_url || null, encrypted_refresh_token || null]
-        );
-        return res.rows[0];
-      } else {
-        const res = await activePool.query<User>(
-          `INSERT INTO users (google_sub_id, email, display_name, avatar_url, encrypted_refresh_token, updated_at)
-           VALUES ($1, $2, $3, $4, $5, NOW())
-           ON CONFLICT (google_sub_id) DO UPDATE SET
-             email = EXCLUDED.email,
-             display_name = COALESCE(EXCLUDED.display_name, users.display_name),
-             avatar_url = COALESCE(EXCLUDED.avatar_url, users.avatar_url),
-             encrypted_refresh_token = COALESCE(EXCLUDED.encrypted_refresh_token, users.encrypted_refresh_token),
-             updated_at = NOW()
-           RETURNING *`,
-          [google_sub_id, email, display_name || null, avatar_url || null, encrypted_refresh_token || null]
-        );
-        return res.rows[0];
-      }
+         WHERE (uid = $3 OR id = $3) AND role IS NULL
+         RETURNING *`,
+        [role, companyName || null, uid]
+      );
+      return res.rows[0] || null;
     },
 
     async updateUserFolder(uid: string, folderId: string): Promise<User | null> {
       const res = await activePool.query<User>(
         `UPDATE users
          SET drive_folder_id = $1, updated_at = NOW()
-         WHERE uid = $2
+         WHERE uid = $2 OR id = $2
          RETURNING *`,
         [folderId, uid]
       );
@@ -242,7 +364,7 @@ export function createDatabaseService(connectionString?: string): DatabaseServic
       const res = await activePool.query<{ drive_folder_id: string }>(
         `UPDATE users
          SET drive_folder_id = $1, updated_at = NOW()
-         WHERE uid = $2 AND drive_folder_id IS NULL
+         WHERE (uid = $2 OR id = $2) AND drive_folder_id IS NULL
          RETURNING drive_folder_id`,
         [folderId, uid]
       );
@@ -260,13 +382,13 @@ export function createDatabaseService(connectionString?: string): DatabaseServic
 
     async clearRefreshToken(uid: string): Promise<void> {
       await activePool.query(
-        `UPDATE users SET encrypted_refresh_token = NULL, updated_at = NOW() WHERE uid = $1`,
+        `UPDATE users SET encrypted_refresh_token = NULL, updated_at = NOW() WHERE uid = $1 OR id = $1`,
         [uid]
       );
     },
 
     async deleteUser(uid: string): Promise<boolean> {
-      const res = await activePool.query('DELETE FROM users WHERE uid = $1', [uid]);
+      const res = await activePool.query('DELETE FROM users WHERE uid = $1 OR id = $1', [uid]);
       return (res.rowCount ?? 0) > 0;
     },
 

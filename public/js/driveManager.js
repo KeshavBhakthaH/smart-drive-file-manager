@@ -196,3 +196,150 @@ export async function fetchWorkspaceFiles(accessToken, folderId) {
   const data = await res.json();
   return data.files || [];
 }
+
+/**
+ * Creates a client or creative subfolder directly inside the Smart File Portal root folder
+ */
+export async function createDriveSubfolder(accessToken, parentFolderId, name, roleType = 'creative', description = '') {
+  if (!parentFolderId) throw new Error('Parent folder ID is required');
+  if (!accessToken) throw new Error('Google access token is required');
+
+  const res = await fetch(`${DRIVE_API}/files?fields=id,name,mimeType,properties,createdTime,webViewLink`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      name,
+      mimeType: 'application/vnd.google-apps.folder',
+      parents: [parentFolderId],
+      description: description || `${roleType === 'client' ? 'Client' : 'Creative'} workspace folder`,
+      properties: {
+        roleType,
+      },
+    }),
+  });
+
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.error?.message || `Failed to create folder in Drive: ${res.status}`);
+  }
+
+  return await res.json();
+}
+
+/**
+ * Fetches all subfolders (Clients & Creatives) inside the workspace root folder
+ */
+export async function fetchDriveSubfolders(accessToken, parentFolderId) {
+  if (!parentFolderId || !accessToken) return [];
+
+  const query = encodeURIComponent(
+    `'${parentFolderId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`
+  );
+  const fields = encodeURIComponent(
+    'files(id,name,properties,createdTime,modifiedTime,webViewLink,description)'
+  );
+
+  const res = await fetch(
+    `${DRIVE_API}/files?q=${query}&orderBy=createdTime asc&fields=${fields}&pageSize=100`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+
+  if (!res.ok) {
+    console.warn(`Could not fetch subfolders: ${res.status}`);
+    return [];
+  }
+
+  const data = await res.json();
+  return data.files || [];
+}
+
+/**
+ * Fetches files inside a specific subfolder
+ */
+export async function fetchSubfolderFiles(accessToken, subfolderId) {
+  if (!subfolderId || !accessToken) return [];
+
+  const query = encodeURIComponent(
+    `'${subfolderId}' in parents and mimeType != 'application/vnd.google-apps.folder' and trashed = false`
+  );
+  const fields = encodeURIComponent(
+    'files(id,name,mimeType,size,createdTime,modifiedTime,webViewLink,iconLink,thumbnailLink,hasThumbnail,videoMediaMetadata,owners)'
+  );
+
+  const res = await fetch(
+    `${DRIVE_API}/files?q=${query}&orderBy=modifiedTime desc&fields=${fields}&pageSize=100`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+
+  if (!res.ok) {
+    console.warn(`Could not fetch subfolder files: ${res.status}`);
+    return [];
+  }
+
+  const data = await res.json();
+  return data.files || [];
+}
+
+/**
+ * Fetches the count of non-folder, non-trashed files (deliverables) inside a project folder
+ */
+export async function fetchFolderFilesCount(accessToken, folderId) {
+  if (!folderId || !accessToken) return 0;
+  try {
+    const query = encodeURIComponent(
+      `'${folderId}' in parents and mimeType != 'application/vnd.google-apps.folder' and trashed = false`
+    );
+    const res = await fetch(
+      `${DRIVE_API}/files?q=${query}&fields=files(id)&pageSize=1000`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }
+    );
+    if (!res.ok) return 0;
+    const data = await res.json();
+    return Array.isArray(data.files) ? data.files.length : 0;
+  } catch (err) {
+    console.warn(`Failed to count files inside folder ${folderId}:`, err);
+    return 0;
+  }
+}
+
+/**
+ * Moves a file or folder directly to Google Drive Trash (PATCH trashed: true)
+ */
+export async function trashDriveItem(accessToken, fileId) {
+  if (!fileId || !accessToken) throw new Error('File ID and access token required');
+  const res = await fetch(`${DRIVE_API}/files/${fileId}`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ trashed: true }),
+  });
+
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.error?.message || `Failed to move item to trash: ${res.status}`);
+  }
+
+  return await res.json();
+}
+
+/**
+ * Batches deletion/trashing of multiple files or folders
+ */
+export async function batchTrashDriveItems(accessToken, fileIds) {
+  if (!fileIds || !fileIds.length || !accessToken) return [];
+  const results = await Promise.allSettled(
+    fileIds.map((id) => trashDriveItem(accessToken, id))
+  );
+  return results;
+}

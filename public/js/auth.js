@@ -123,18 +123,47 @@ export async function getAccessToken() {
 }
 
 /**
- * Checks current user profile
+ * Checks current user profile and role from /api/auth/me (or /api/me)
  */
 export async function getProfile() {
-  const res = await fetch('/api/me', {
-    method: 'GET',
-    credentials: 'include',
-  });
+  try {
+    let res = await fetch('/api/auth/me', {
+      method: 'GET',
+      credentials: 'include',
+    });
 
-  if (!res.ok) {
+    if (!res.ok) {
+      res = await fetch('/api/me', {
+        method: 'GET',
+        credentials: 'include',
+      });
+    }
+
+    if (!res.ok) {
+      return null;
+    }
+    return await res.json();
+  } catch {
     return null;
   }
-  return await res.json();
+}
+
+/**
+ * Assigns role ('client' or 'creative') for onboarding user whose role is NULL
+ */
+export async function updateUserRole(role, companyName = '') {
+  const res = await fetch('/api/users/role', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ role, companyName }),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.message || data.error || 'Failed to update user role');
+  }
+  return data.user || data;
 }
 
 /**

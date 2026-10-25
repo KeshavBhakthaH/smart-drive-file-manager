@@ -1,15 +1,21 @@
 -- Ensure cryptographic extension for UUID generation
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
+-- Create User Roles Enum
+CREATE TYPE user_role AS ENUM ('client', 'creative', 'admin');
+
 -- Primary Users Table (stores Google identities and vaulted refresh tokens)
 CREATE TABLE IF NOT EXISTS users (
     uid                     UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    id                      UUID UNIQUE DEFAULT gen_random_uuid(),
     google_sub_id           VARCHAR(255) UNIQUE NOT NULL,
     email                   VARCHAR(320) NOT NULL,
     display_name            VARCHAR(255),
     avatar_url              TEXT,
     encrypted_refresh_token TEXT,                         -- IV:TAG:CIPHERTEXT (AES-256-GCM hex)
     drive_folder_id         VARCHAR(128),                 -- Dedicated Workspace Folder ID in Google Drive
+    role                    user_role DEFAULT NULL,
+    company_name            VARCHAR(150),
     created_at              TIMESTAMPTZ DEFAULT NOW(),
     updated_at              TIMESTAMPTZ DEFAULT NOW()
 );
@@ -29,3 +35,38 @@ CREATE TABLE IF NOT EXISTS sessions (
 
 CREATE INDEX IF NOT EXISTS idx_sessions_lookup ON sessions(session_id, expires_at)
 WHERE revoked_at IS NULL;
+
+-- Create Projects Table
+CREATE TABLE IF NOT EXISTS projects (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    title VARCHAR(255) NOT NULL,
+    description TEXT,
+    created_by UUID REFERENCES users(id) ON DELETE CASCADE,
+    client_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    drive_folder_id VARCHAR(255),
+    status VARCHAR(50) DEFAULT 'active',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Create Project Members Table
+CREATE TABLE IF NOT EXISTS project_members (
+    project_id UUID REFERENCES projects(id) ON DELETE CASCADE,
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    role_in_project user_role NOT NULL,
+    joined_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    PRIMARY KEY (project_id, user_id)
+);
+
+-- Create Assets Table
+CREATE TABLE IF NOT EXISTS project_assets (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id UUID REFERENCES projects(id) ON DELETE CASCADE,
+    uploaded_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    drive_file_id VARCHAR(255) NOT NULL,
+    file_name VARCHAR(255) NOT NULL,
+    mime_type VARCHAR(100),
+    file_size_bytes BIGINT,
+    visibility VARCHAR(50) DEFAULT 'shared',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
