@@ -762,6 +762,94 @@ app.get('/api/projects', requireAuth, async (req: Request, res: Response): Promi
 });
 
 /**
+ * Helper to compile structured BriefConfig into a formatted text brief
+ */
+function compileBriefToText(config: any, projectTitle: string): string {
+  if (!config) return '';
+  const lines: string[] = [];
+  lines.push(`=======================================================`);
+  lines.push(`CREATIVE BRIEF & SPECIFICATIONS: ${(projectTitle || 'Project').toUpperCase()}`);
+  lines.push(`=======================================================\n`);
+
+  if (config.overview?.enabled) {
+    lines.push(`[1. BRIEF OVERVIEW]`);
+    if (config.overview.summary) lines.push(`• Summary: ${config.overview.summary}`);
+    if (config.overview.creative_direction) lines.push(`• Creative Direction: ${config.overview.creative_direction}`);
+    if (config.overview.core_objectives) lines.push(`• Core Objectives: ${config.overview.core_objectives}`);
+    lines.push('');
+  }
+
+  if (config.scope?.enabled) {
+    lines.push(`[2. SCOPE OF WORK]`);
+    if (config.scope.deliverables_count) lines.push(`• Deliverables Count: ${config.scope.deliverables_count}`);
+    if (config.scope.runtime_duration) lines.push(`• Expected Runtime: ${config.scope.runtime_duration}`);
+    if (config.scope.target_file_size) lines.push(`• Target File Size: ${config.scope.target_file_size}`);
+    const aspect = config.scope.aspect_ratio === 'custom' ? config.scope.aspect_ratio_custom : config.scope.aspect_ratio;
+    if (aspect) lines.push(`• Framing / Aspect Ratio: ${aspect}`);
+    if (config.scope.include_project_files !== undefined) {
+      lines.push(`• Source Project Files: ${config.scope.include_project_files ? 'Included (.aep, .drp, etc.)' : 'Not included'}`);
+      if (config.scope.project_files_notes) lines.push(`  Notes: ${config.scope.project_files_notes}`);
+    }
+    lines.push('');
+  }
+
+  if (config.reviews?.enabled) {
+    lines.push(`[3. REVIEW ROUNDS]`);
+    if (config.reviews.included_rounds) lines.push(`• Included Rounds: ${config.reviews.included_rounds}`);
+    if (config.reviews.additional_round_terms) lines.push(`• Additional Rounds: ${config.reviews.additional_round_terms}`);
+    lines.push('');
+  }
+
+  if (config.payment?.enabled) {
+    lines.push(`[4. PAYMENT TERMS]`);
+    if (config.payment.total_pricing) lines.push(`• Total Pricing: ${config.payment.total_pricing}`);
+    if (config.payment.advance_structure) lines.push(`• Advance Structure: ${config.payment.advance_structure}`);
+    if (config.payment.due_dates) lines.push(`• Due Dates: ${config.payment.due_dates}`);
+    if (config.payment.payment_instructions) lines.push(`• Instructions: ${config.payment.payment_instructions}`);
+    lines.push('');
+  }
+
+  if (config.ownership?.enabled) {
+    lines.push(`[5. ASSET OWNERSHIP & INTELLECTUAL PROPERTY]`);
+    if (config.ownership.ip_transfer_terms) lines.push(`• IP Transfer: ${config.ownership.ip_transfer_terms}`);
+    if (config.ownership.final_asset_rights) lines.push(`• Rights: ${config.ownership.final_asset_rights}`);
+    lines.push('');
+  }
+
+  if (config.license_liability?.enabled) {
+    lines.push(`[6. LICENSE & LIABILITY]`);
+    if (config.license_liability.usage_scope) lines.push(`• Usage Scope: ${config.license_liability.usage_scope}`);
+    if (config.license_liability.distribution_channels) lines.push(`• Distribution: ${config.license_liability.distribution_channels}`);
+    if (config.license_liability.liability_limitations) lines.push(`• Limitations: ${config.license_liability.liability_limitations}`);
+    lines.push('');
+  }
+
+  if (config.confidentiality?.enabled) {
+    lines.push(`[7. CONFIDENTIALITY & NDA]`);
+    if (config.confidentiality.nda_terms) lines.push(`• Terms: ${config.confidentiality.nda_terms}`);
+    if (config.confidentiality.embargo_date) lines.push(`• Embargo Date: ${config.confidentiality.embargo_date}`);
+    lines.push('');
+  }
+
+  if (config.cancellation?.enabled) {
+    lines.push(`[8. CANCELLATION & KILL FEE]`);
+    if (config.cancellation.notice_period) lines.push(`• Notice: ${config.cancellation.notice_period}`);
+    if (config.cancellation.kill_fee_terms) lines.push(`• Kill Fee: ${config.cancellation.kill_fee_terms}`);
+    if (config.cancellation.cancellation_conditions) lines.push(`• Conditions: ${config.cancellation.cancellation_conditions}`);
+    lines.push('');
+  }
+
+  if (config.changes?.enabled) {
+    lines.push(`[9. CHANGES & REVISION RESTARTS]`);
+    if (config.changes.out_of_scope_rates) lines.push(`• Rates: ${config.changes.out_of_scope_rates}`);
+    if (config.changes.restart_terms) lines.push(`• Terms: ${config.changes.restart_terms}`);
+    lines.push('');
+  }
+
+  return lines.join('\n');
+}
+
+/**
  * GET /api/projects/:id
  * Fetches single project with its subfolders, requirements, and requested resources
  */
@@ -774,6 +862,43 @@ app.get('/api/projects/:id', requireAuth, async (req: Request, res: Response): P
       return;
     }
 
+    let parent = null;
+    if (project.parent_id) {
+      const parentProj = await db.getProject(project.parent_id);
+      if (parentProj) {
+        parent = {
+          id: parentProj.id,
+          title: parentProj.title,
+          parent_id: parentProj.parent_id,
+        };
+      }
+    }
+
+    let client = null;
+    if (project.client_id) {
+      const clientUser = await db.getUser(project.client_id);
+      if (clientUser) {
+        client = {
+          id: clientUser.id || clientUser.uid,
+          name: clientUser.display_name || clientUser.company_name || clientUser.email,
+          company: clientUser.company_name,
+          email: clientUser.email,
+        };
+      }
+    }
+
+    let creative = null;
+    if (project.created_by) {
+      const creativeUser = await db.getUser(project.created_by);
+      if (creativeUser) {
+        creative = {
+          id: creativeUser.id || creativeUser.uid,
+          name: creativeUser.display_name || 'Creative Lead',
+          email: creativeUser.email,
+        };
+      }
+    }
+
     const subfolders = await db.getProjectSubfolders(id);
     const { requirements } = await db.getProjectRequirements(id);
 
@@ -781,6 +906,10 @@ app.get('/api/projects/:id', requireAuth, async (req: Request, res: Response): P
       ok: true,
       project: {
         ...project,
+        parent,
+        client,
+        creative,
+        subprojects: project.subprojects || [],
         subfolders,
         requirements,
       },
@@ -792,13 +921,128 @@ app.get('/api/projects/:id', requireAuth, async (req: Request, res: Response): P
 });
 
 /**
+ * GET /api/projects/:id/subprojects
+ * Lists nested subprojects for a project
+ */
+app.get('/api/projects/:id/subprojects', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  const id = getParamId(req.params.id);
+  try {
+    const project = await db.getProject(id);
+    if (!project) {
+      res.status(404).json({ error: 'project_not_found', message: 'Project not found.' });
+      return;
+    }
+    const subprojects = await db.getSubprojects(id);
+    res.status(200).json({ ok: true, subprojects });
+  } catch (err: any) {
+    console.error(`[GET /api/projects/${id}/subprojects Error]`, err);
+    res.status(500).json({ error: 'fetch_subprojects_failed', message: err.message });
+  }
+});
+
+/**
+ * PUT /api/projects/:id/brief
+ * Saves opt-in BriefBuilder clauses and exports to Drive brief.txt
+ */
+app.put('/api/projects/:id/brief', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  const uid = req.userUid!;
+  const id = getParamId(req.params.id);
+  const brief_config = req.body.brief_config || req.body;
+
+  try {
+    const project = await db.getProject(id);
+    if (!project) {
+      res.status(404).json({ error: 'project_not_found', message: 'Project not found.' });
+      return;
+    }
+
+    const updated = await db.updateProjectBrief(id, brief_config);
+
+    if (project.drive_resource_pack_id) {
+      const accessToken = await getAccessTokenForUser(uid);
+      const briefText = compileBriefToText(brief_config, project.title);
+      if (briefText.trim().length > 0) {
+        await uploadTextFileToDrive(accessToken, project.drive_resource_pack_id, 'brief.txt', briefText).catch((e) => {
+          console.warn('[Brief Drive Upload Notice]', e.message);
+        });
+      }
+    }
+
+    res.status(200).json({ ok: true, project: updated });
+  } catch (err: any) {
+    console.error(`[PUT /api/projects/${id}/brief Error]`, err);
+    res.status(500).json({ error: 'update_brief_failed', message: err.message });
+  }
+});
+
+/**
+ * PUT /api/projects/:id/resources
+ * Saves ResourcesConfig (References, Client Requirements, and Raw Content)
+ */
+app.put('/api/projects/:id/resources', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  const uid = req.userUid!;
+  const id = getParamId(req.params.id);
+  const resources_config = req.body.resources_config || req.body;
+
+  try {
+    const project = await db.getProject(id);
+    if (!project) {
+      res.status(404).json({ error: 'project_not_found', message: 'Project not found.' });
+      return;
+    }
+
+    const accessToken = await getAccessTokenForUser(uid);
+
+    // 1. If raw_content is in 'storage' mode and doesn't have a drive_folder_id yet, provision it
+    if (resources_config.raw_content && resources_config.raw_content.mode === 'storage' && !resources_config.raw_content.drive_folder_id) {
+      const rawFolder = await createDriveFolder(accessToken, 'Raw Footage & Content', project.drive_root_id);
+      resources_config.raw_content.drive_folder_id = rawFolder.id;
+    }
+
+    // 2. If client_requirements has files that don't have a drive_folder_id yet, provision folders inside Resource Pack
+    if (Array.isArray(resources_config.client_requirements)) {
+      for (const item of resources_config.client_requirements) {
+        if (item.category === 'files' && !item.drive_folder_id) {
+          const packId = project.drive_resource_pack_id || project.drive_root_id;
+          const folder = await createDriveFolder(accessToken, item.title, packId);
+          item.drive_folder_id = folder.id;
+        }
+      }
+    }
+
+    const updated = await db.updateProjectResources(id, resources_config);
+
+    res.status(200).json({ ok: true, project: updated });
+  } catch (err: any) {
+    console.error(`[PUT /api/projects/${id}/resources Error]`, err);
+    res.status(500).json({ error: 'update_resources_failed', message: err.message });
+  }
+});
+
+/**
  * POST /api/projects
  * Creates a project in DB, calls Google Drive API to create drive_root_id
  * AND automatically creates "Resource Pack" subfolder inside it (drive_resource_pack_id).
+ * Supports nested subprojects via parent_id.
  */
 app.post('/api/projects', requireAuth, async (req: Request, res: Response): Promise<void> => {
   const uid = req.userUid!;
-  const { title, client_id, clientId, client_name, clientName, description, parent_folder_id, parentFolderId } = req.body;
+  const {
+    title,
+    client_id,
+    clientId,
+    client_name,
+    clientName,
+    description,
+    parent_id,
+    parentId,
+    parent_folder_id,
+    parentFolderId,
+    brief_config,
+    briefConfig,
+    resources_config,
+    resourcesConfig,
+  } = req.body;
 
   if (!title || typeof title !== 'string' || title.trim().length === 0) {
     res.status(400).json({ error: 'invalid_title', message: 'Project title is required.' });
@@ -807,6 +1051,17 @@ app.post('/api/projects', requireAuth, async (req: Request, res: Response): Prom
 
   try {
     let effectiveClientId = client_id || clientId || null;
+    const effectiveParentId = parent_id || parentId || null;
+    let parentProject: any = null;
+
+    if (effectiveParentId) {
+      parentProject = await db.getProject(effectiveParentId);
+      if (!parentProject) {
+        res.status(404).json({ error: 'parent_project_not_found', message: 'Parent project not found.' });
+        return;
+      }
+      effectiveClientId = effectiveClientId || parentProject.client_id || null;
+    }
 
     // If client_name provided and no client_id, find or create client
     const targetClientName = client_name || clientName;
@@ -818,9 +1073,12 @@ app.post('/api/projects', requireAuth, async (req: Request, res: Response): Prom
     // Attempt to mint access token for Drive operations
     const accessToken = await getAccessTokenForUser(uid);
 
-    // Determine parent folder for project root: parent_folder_id, client's folder, or user's folder
+    // Determine parent folder for project root:
+    // If it's a subproject, its parent in Drive is parentProject's drive_root_id!
     let targetParentId = parent_folder_id || parentFolderId || null;
-    if (!targetParentId && effectiveClientId) {
+    if (parentProject && parentProject.drive_root_id) {
+      targetParentId = parentProject.drive_root_id;
+    } else if (!targetParentId && effectiveClientId) {
       const clientUser = await db.getUser(effectiveClientId);
       if (clientUser && clientUser.drive_folder_id) {
         targetParentId = clientUser.drive_folder_id;
@@ -841,15 +1099,21 @@ app.post('/api/projects', requireAuth, async (req: Request, res: Response): Prom
     const resourcePackFolder = await createDriveFolder(accessToken, 'Resource Pack', drive_root_id);
     const drive_resource_pack_id = resourcePackFolder.id;
 
+    const initialBrief = brief_config || briefConfig || null;
+    const initialResources = resources_config || resourcesConfig || null;
+
     // 3. Insert project into DB
     const project = await db.createProject({
       title: title.trim(),
+      parent_id: effectiveParentId,
       client_id: effectiveClientId,
       created_by: uid,
       drive_root_id,
       drive_resource_pack_id,
       status: 'setup',
       description: description || null,
+      brief_config: initialBrief,
+      resources_config: initialResources,
     });
 
     res.status(201).json({

@@ -35,8 +35,130 @@ export interface UpsertUserInput {
   encrypted_refresh_token?: string | null;
 }
 
+export interface BriefClauseOverview {
+  enabled: boolean;
+  summary?: string;
+  creative_direction?: string;
+  core_objectives?: string;
+}
+
+export interface BriefClauseScope {
+  enabled: boolean;
+  deliverables_count?: number | string;
+  runtime_duration?: string;
+  target_file_size?: string;
+  aspect_ratio?: '16:9' | '9:16' | '1:1' | '4:5' | 'custom' | string;
+  aspect_ratio_custom?: string;
+  include_project_files?: boolean;
+  project_files_notes?: string;
+}
+
+export interface BriefClauseReviews {
+  enabled: boolean;
+  included_rounds?: number | string;
+  additional_round_terms?: string;
+}
+
+export interface BriefClausePayment {
+  enabled: boolean;
+  total_pricing?: string;
+  advance_structure?: string;
+  due_dates?: string;
+  payment_instructions?: string;
+}
+
+export interface BriefClauseOwnership {
+  enabled: boolean;
+  ip_transfer_terms?: string;
+  final_asset_rights?: string;
+}
+
+export interface BriefClauseLicenseLiability {
+  enabled: boolean;
+  usage_scope?: string;
+  distribution_channels?: string;
+  liability_limitations?: string;
+}
+
+export interface BriefClauseConfidentiality {
+  enabled: boolean;
+  nda_terms?: string;
+  embargo_date?: string;
+}
+
+export interface BriefClauseCancellation {
+  enabled: boolean;
+  notice_period?: string;
+  kill_fee_terms?: string;
+  cancellation_conditions?: string;
+}
+
+export interface BriefClauseChanges {
+  enabled: boolean;
+  out_of_scope_rates?: string;
+  restart_terms?: string;
+}
+
+export interface BriefConfig {
+  overview?: BriefClauseOverview;
+  scope?: BriefClauseScope;
+  reviews?: BriefClauseReviews;
+  payment?: BriefClausePayment;
+  ownership?: BriefClauseOwnership;
+  license_liability?: BriefClauseLicenseLiability;
+  confidentiality?: BriefClauseConfidentiality;
+  cancellation?: BriefClauseCancellation;
+  changes?: BriefClauseChanges;
+}
+
+export interface ResourceReferenceItem {
+  title: string;
+  url: string;
+}
+
+export interface ClientRequirementItem {
+  id: string;
+  title: string;
+  category: 'files' | 'typography' | 'guidelines' | 'links';
+  is_mandatory: boolean;
+  // Files category
+  drive_folder_id?: string | null;
+  file_url?: string;
+  // Typography dual-mode
+  typography_mode?: 'name' | 'files';
+  font_names?: string;
+  font_files?: Array<{ name: string; url?: string; drive_file_id?: string }>;
+  // Guidelines & Links
+  guidelines_text?: string;
+  color_codes?: string;
+  external_url?: string;
+  is_fulfilled?: boolean;
+}
+
+export interface RawContentConfig {
+  mode: 'external' | 'storage';
+  external_url?: string;
+  drive_folder_id?: string | null;
+}
+
+export interface ResourcesConfig {
+  references?: {
+    brief_anchor?: string;
+    format?: {
+      resolution?: string;
+      frame_rate?: string;
+      codec?: string;
+      naming_convention?: string;
+    };
+    links?: ResourceReferenceItem[];
+  };
+  client_requirements?: ClientRequirementItem[];
+  raw_content?: RawContentConfig;
+}
+
 export interface Project {
   id: string;
+  parent_id?: string | null;
   title: string;
   description?: string | null;
   created_by?: string | null;
@@ -45,8 +167,11 @@ export interface Project {
   drive_resource_pack_id?: string | null;
   drive_folder_id?: string | null;
   status: string;
+  brief_config?: BriefConfig | null;
+  resources_config?: ResourcesConfig | null;
   created_at: Date;
   updated_at?: Date;
+  subprojects?: Project[];
 }
 
 export interface ProjectSubfolder {
@@ -90,15 +215,21 @@ export interface DatabaseService {
   deleteUser(uid: string): Promise<boolean>;
   createProject(data: {
     title: string;
+    parent_id?: string | null;
     client_id?: string | null;
     created_by?: string | null;
     drive_root_id?: string | null;
     drive_resource_pack_id?: string | null;
     status?: string;
     description?: string | null;
+    brief_config?: BriefConfig | null;
+    resources_config?: ResourcesConfig | null;
   }): Promise<Project>;
   getProject(id: string): Promise<Project | null>;
-  listProjects(clientId?: string): Promise<Project[]>;
+  getSubprojects(parentId: string): Promise<Project[]>;
+  updateProjectBrief(id: string, brief_config: BriefConfig): Promise<Project | null>;
+  updateProjectResources(id: string, resources_config: ResourcesConfig): Promise<Project | null>;
+  listProjects(clientId?: string, rootOnly?: boolean): Promise<Project[]>;
   updateProjectStatus(id: string, status: string): Promise<Project | null>;
   createProjectSubfolder(data: {
     project_id: string;
@@ -164,6 +295,7 @@ WHERE revoked_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS projects (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    parent_id UUID REFERENCES projects(id) ON DELETE CASCADE,
     title VARCHAR(255) NOT NULL,
     description TEXT,
     created_by UUID REFERENCES users(id) ON DELETE CASCADE,
@@ -172,9 +304,13 @@ CREATE TABLE IF NOT EXISTS projects (
     drive_resource_pack_id VARCHAR(255),
     drive_folder_id VARCHAR(255),
     status VARCHAR(50) DEFAULT 'setup',
+    brief_config JSONB DEFAULT '{}'::jsonb,
+    resources_config JSONB DEFAULT '{}'::jsonb,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS idx_projects_parent_id ON projects(parent_id);
 
 CREATE TABLE IF NOT EXISTS project_subfolders (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -319,6 +455,16 @@ async function executeSchemaStatements(pool: Pool, sql: string) {
       }
       throw err;
     }
+  }
+}
+
+function parseJsonField<T>(val: any): T | null {
+  if (!val) return null;
+  if (typeof val === 'object') return val as T;
+  try {
+    return JSON.parse(val) as T;
+  } catch {
+    return null;
   }
 }
 
@@ -499,47 +645,120 @@ export function createDatabaseService(connectionString?: string): DatabaseServic
 
     async createProject(data: {
       title: string;
+      parent_id?: string | null;
       client_id?: string | null;
       created_by?: string | null;
       drive_root_id?: string | null;
       drive_resource_pack_id?: string | null;
       status?: string;
       description?: string | null;
+      brief_config?: BriefConfig | null;
+      resources_config?: ResourcesConfig | null;
     }): Promise<Project> {
       const {
         title,
+        parent_id = null,
         client_id = null,
         created_by = null,
         drive_root_id = null,
         drive_resource_pack_id = null,
         status = 'setup',
         description = null,
+        brief_config = null,
+        resources_config = null,
       } = data;
 
+      const briefJson = JSON.stringify(brief_config || {});
+      const resJson = JSON.stringify(resources_config || {});
+
       const res = await activePool.query<Project>(
-        `INSERT INTO projects (title, client_id, created_by, drive_root_id, drive_resource_pack_id, drive_folder_id, status, description, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $4, $6, $7, NOW(), NOW())
+        `INSERT INTO projects (title, parent_id, client_id, created_by, drive_root_id, drive_resource_pack_id, drive_folder_id, status, description, brief_config, resources_config, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $5, $7, $8, $9, $10, NOW(), NOW())
          RETURNING *`,
-        [title, client_id, created_by, drive_root_id, drive_resource_pack_id, status, description]
+        [title, parent_id, client_id, created_by, drive_root_id, drive_resource_pack_id, status, description, briefJson, resJson]
       );
-      return res.rows[0];
+      const p = { ...res.rows[0] };
+      p.brief_config = parseJsonField<BriefConfig>(p.brief_config);
+      p.resources_config = parseJsonField<ResourcesConfig>(p.resources_config);
+      return p;
     },
 
     async getProject(id: string): Promise<Project | null> {
       const res = await activePool.query<Project>('SELECT * FROM projects WHERE id = $1', [id]);
-      return res.rows[0] || null;
+      if (!res.rows[0]) return null;
+      const project = { ...res.rows[0] };
+      project.brief_config = parseJsonField<BriefConfig>(project.brief_config);
+      project.resources_config = parseJsonField<ResourcesConfig>(project.resources_config);
+
+      const subRes = await activePool.query<Project>(
+        'SELECT * FROM projects WHERE parent_id = $1 ORDER BY created_at ASC',
+        [id]
+      );
+      project.subprojects = subRes.rows.map((sub) => ({
+        ...sub,
+        brief_config: parseJsonField<BriefConfig>(sub.brief_config),
+        resources_config: parseJsonField<ResourcesConfig>(sub.resources_config),
+      }));
+
+      return project;
     },
 
-    async listProjects(clientId?: string): Promise<Project[]> {
+    async getSubprojects(parentId: string): Promise<Project[]> {
+      const res = await activePool.query<Project>(
+        'SELECT * FROM projects WHERE parent_id = $1 ORDER BY created_at ASC',
+        [parentId]
+      );
+      return res.rows.map((p) => ({
+        ...p,
+        brief_config: parseJsonField<BriefConfig>(p.brief_config),
+        resources_config: parseJsonField<ResourcesConfig>(p.resources_config),
+      }));
+    },
+
+    async updateProjectBrief(id: string, brief_config: BriefConfig): Promise<Project | null> {
+      const jsonStr = JSON.stringify(brief_config || {});
+      const res = await activePool.query<Project>(
+        `UPDATE projects SET brief_config = $1, updated_at = NOW() WHERE id = $2 RETURNING *`,
+        [jsonStr, id]
+      );
+      if (!res.rows[0]) return null;
+      const p = { ...res.rows[0] };
+      p.brief_config = parseJsonField<BriefConfig>(p.brief_config);
+      p.resources_config = parseJsonField<ResourcesConfig>(p.resources_config);
+      return p;
+    },
+
+    async updateProjectResources(id: string, resources_config: ResourcesConfig): Promise<Project | null> {
+      const jsonStr = JSON.stringify(resources_config || {});
+      const res = await activePool.query<Project>(
+        `UPDATE projects SET resources_config = $1, updated_at = NOW() WHERE id = $2 RETURNING *`,
+        [jsonStr, id]
+      );
+      if (!res.rows[0]) return null;
+      const p = { ...res.rows[0] };
+      p.brief_config = parseJsonField<BriefConfig>(p.brief_config);
+      p.resources_config = parseJsonField<ResourcesConfig>(p.resources_config);
+      return p;
+    },
+
+    async listProjects(clientId?: string, rootOnly = false): Promise<Project[]> {
+      let query = 'SELECT * FROM projects WHERE 1=1';
+      const params: any[] = [];
       if (clientId) {
-        const res = await activePool.query<Project>(
-          'SELECT * FROM projects WHERE client_id = $1 ORDER BY created_at DESC',
-          [clientId]
-        );
-        return res.rows;
+        params.push(clientId);
+        query += ` AND client_id = $${params.length}`;
       }
-      const res = await activePool.query<Project>('SELECT * FROM projects ORDER BY created_at DESC');
-      return res.rows;
+      if (rootOnly) {
+        query += ' AND parent_id IS NULL';
+      }
+      query += ' ORDER BY created_at DESC';
+
+      const res = await activePool.query<Project>(query, params);
+      return res.rows.map((p) => ({
+        ...p,
+        brief_config: parseJsonField<BriefConfig>(p.brief_config),
+        resources_config: parseJsonField<ResourcesConfig>(p.resources_config),
+      }));
     },
 
     async updateProjectStatus(id: string, status: string): Promise<Project | null> {

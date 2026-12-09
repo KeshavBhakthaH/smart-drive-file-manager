@@ -42,6 +42,7 @@ CREATE TYPE resource_type AS ENUM ('file_image', 'file_video', 'file_audio', 'fi
 -- Create Projects Table
 CREATE TABLE IF NOT EXISTS projects (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    parent_id UUID REFERENCES projects(id) ON DELETE CASCADE,
     title VARCHAR(255) NOT NULL,
     description TEXT,
     created_by UUID REFERENCES users(id) ON DELETE CASCADE,
@@ -50,9 +51,13 @@ CREATE TABLE IF NOT EXISTS projects (
     drive_resource_pack_id VARCHAR(255),
     drive_folder_id VARCHAR(255),
     status VARCHAR(50) DEFAULT 'setup',
+    brief_config JSONB DEFAULT '{}'::jsonb,
+    resources_config JSONB DEFAULT '{}'::jsonb,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS idx_projects_parent_id ON projects(parent_id);
 
 -- Project Subfolders Table (e.g. "Reel 1", "Podcast Clip 1")
 CREATE TABLE IF NOT EXISTS project_subfolders (
